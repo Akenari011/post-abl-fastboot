@@ -9,7 +9,7 @@
 - `sm8750/xiaomi-haotian`（Xiaomi 15 Pro / `haotian` / 内部代号 `O2`，SM8750 / `PakalaPkg`）：锁定 HyperOS `OS3.0.3.0.WOBCNXM`（Android 16）单一原厂固件基线提取构建并在 HyperOS 4（`OS4.0.5.0.XOBCN`）真机上完成实测验证。已通过 PABL-FB 启动、NO_AVB 内核引导（集成 `OemPlatformLibXiaomi` 厂商扩展）、FBE 用户数据解密，以及在保留用户数据的前提下自由切换有 PABL 与无 PABL 状态。具备 `1440x3200` LTPO CMD 模式屏幕适配、开源 `AndromedaPkg/Driver/FontDxe/FontDxe.inf` 与 36 字节开源 `ACPI/DSDT.aml` 头部桩、`HWFence Shmem` 内存隔离、8 个 Post-ABL DXE 二进制补丁（含 `EXFG` 只读 I2C 外置电量计支持）与 BootImg v4 输出。
 - `sm8750/xiaomi-dada`（Xiaomi 15 / `dada` / 内部代号 `O3`，SM8750 / `PakalaPkg`）：锁定 HyperOS 4 `OS4.0.5.0.XOCCNXM`（Android 17）单一原厂固件基线构建并通过编译与静态校验（待实机验证）。具备 `1200x2670` LTPO CMD 模式屏幕适配（`Panel_O3_*` 与 `sprconfig_o3_*`）、开源 `AndromedaPkg/Driver/FontDxe/FontDxe.inf` 与 36 字节开源 `ACPI/DSDT.aml` 头部桩、`HWFence Shmem` 内存隔离、针对 `OS4.0.5.0.XOCCNXM` 驱动重新定位的 8 个 Post-ABL DXE 补丁、`OemPlatformLibXiaomi`、零配置 `android_ota` 更名分区映射与 BootImg v4 输出。
 - `sm8750/xiaomi-warsaw`（Redmi K90 Ultra / `warsaw` / 型号 `M332BF`，SM8750 / `PakalaPkg`）：基于 HyperOS `OS4.0.8.0.XHPCNXM`（Android 17）固件提取构建与静态校验，并附设备所有者提供的 PABL-FB 与 Android OTA Bridge 实机运行照片（照片对应构建版本见下文）。运行环境必须使用 3.0.302.0 版本的 ABL 和 XBL。按 `haotian` 的 NO_AVB 适配流程完成：`supports_no_avb` 保持启用、`has_xiaomi_miproduct_noavb_patch=true`、保留 8 个 warsaw Post-ABL DXE 补丁、不加载 `GlinkDxe`、不跳过 `TzDxeLA`/TA 加载；配合 NO_AVB 零空洞更名分区表使用（`xbmeta_a` / `qvmfw_a` / `qvmfw_b`）。具备 `1280x2772` LTPO CMD 模式屏幕适配（原厂 `Panel_P12X_42_02_0a_dsc_cmd.xml`，原厂 `uefi.elf` 同时保留 `Panel_P11_*` 与 `Panel_P12X_*`）、`OemPlatformLibXiaomi`、零配置 `android_ota` 更名分区映射与 BootImg v4 输出。原厂 `uefi.elf` 无 `FontDxe`，复用纯 HII 驱动 `FontDxe`；`dtbo` 中 `qcom,dsi-default-panel` 指向通用 `nt37801_wqhd_plus_vid`，而 `xiaomi,panel-id='P12X B'`、`Panel_P12X` XML 与触摸 1280x2772 均指向 P12X，当前按 P12X 适配；实机运行照片已确认该适配下菜单显示正常，`dtbo` 默认面板指针与最终点亮面板仍建议结合日志复核。
-- `sm8475/xiaomi-mayfly`（Xiaomi 12S / `mayfly` / 内部代号 `L3S`，SM8475 / Cape / `WaipioPkg`）：基于 `FACTORY-MAYFLY-22.06.22_12.0` 工厂固件提取构建并在 HyperOS `OS3.0.3.0.VLTCNXM` 真机上完成全功能实测验证（PABL-FB 菜单引导、Super 健康检查、PM8350B QBG 实时电池电压显示、非 NO_AVB RPMB 隐藏与拦截、以及 AVB2 透传尾随引导进入 Android 均已确认正常工作）。本机是项目首台非 NO_AVB 机型的参考实现（`PcdPablNoAvbSupported = FALSE`，通过补丁跳过 Post-ABL 下的 TZ/TA 加载并彻底关掉 RPMB 读写与信息展示），且无 `DATAEXT`、`init_boot`、`pvmfw`、`system_dlkm` 分区，用于引导无 AVB 签名的宽容内核及 DSU 测试。具备 `1080x2400` AMOLED CMD 模式屏幕适配、原生 `FontDxe`、可配置 `PcdPablSuperRequiredPartitions` 健康检查、无 `EXFG` / 免 `ProjectInfoDxe` 的原生只读 SPMI QBG 电量采样、8 个 Post-ABL DXE 二进制补丁与 BootImg v4 输出。
+- `sm8475/xiaomi-mayfly`（Xiaomi 12S / `mayfly` / 内部代号 `L3S`，SM8475 / Cape / `WaipioPkg`）：锁定 `FACTORY-MAYFLY-22.06.22_12.0` 单一工厂固件基线提取构建并在 HyperOS `OS3.0.3.0.VLTCNXM` 真机上完成全功能实测验证（PABL-FB 菜单引导、Super 健康检查、PM8350B QBG 实时电池电压显示、非 NO_AVB RPMB 隐藏与拦截、以及 AVB2 透传尾随引导进入 Android 均已确认正常工作）。本机是项目首台非 NO_AVB 机型的参考实现（`PcdPablNoAvbSupported = FALSE`，通过补丁跳过 Post-ABL 下的 TZ/TA 加载并彻底关掉 RPMB 读写与信息展示），且无 `DATAEXT`、`init_boot`、`pvmfw`、`system_dlkm` 分区，用于引导无 AVB 签名的宽容内核及 DSU 测试。具备 `1080x2400` AMOLED CMD 模式屏幕适配、开源 `AndromedaPkg/Driver/FontDxe/FontDxe.inf` 与 36 字节开源 `ACPI/DSDT.aml` 头部桩、可配置 `PcdPablSuperRequiredPartitions` 健康检查、无 `EXFG` / 免 `ProjectInfoDxe` 的原生只读 SPMI QBG 电量采样、8 个 Post-ABL DXE 二进制补丁与 BootImg v4 输出。
 
 ## 硬件与固件基线对比
 
@@ -150,12 +150,13 @@ Redmi K90 Ultra（`warsaw` / `OS4.0.8.0.XHPCNXM`）实机运行记录：
 
 ## 构建与校验命令
 
-构建 `xiaomi-haotian`（锁定基线 `OS3.0.3.0.WOBCNXM`）与 `xiaomi-dada`（锁定基线 `OS4.0.5.0.XOCCNXM`）前，需先从对应版本的本地原厂 `.tgz` 压缩线刷包（或已解压目录）严格按配置文件固定偏移提取并修补所需 DXE、`RawFiles`、36 字节开源 `ACPI/DSDT.aml` 桩及设备树产物。脚本会自动通过 `tar` 流式提前截断读取 `uefi.elf` 与 `vendor_boot.img`（无需解压 10+ GiB 的 `super.img` 与整包文件夹），并将产物保留在本地未追踪的 `extracted/sm8750/<device>/` 目录作为加速编译中间件（传入非基线版本固件包会立即因输入/补丁后 SHA-256 不匹配报错退出）：
+构建 `xiaomi-haotian`（锁定基线 `OS3.0.3.0.WOBCNXM`）、`xiaomi-dada`（锁定基线 `OS4.0.5.0.XOCCNXM`）与 `xiaomi-mayfly`（锁定基线 `FACTORY-MAYFLY-22.06.22_12.0`）前，需先从对应版本的本地原厂 `.tgz` 压缩线刷包（或已解压目录）严格按配置文件固定偏移提取并修补所需 DXE、`RawFiles`、36 字节开源 `ACPI/DSDT.aml` 桩及设备树产物。脚本会自动通过 `tar` 流式提前截断读取 `uefi.elf` 与 `vendor_boot.img`（无需解压 10+ GiB 的 `super.img` 与整包文件夹），并将产物保留在本地未追踪的 `extracted/<soc>/<device>/` 目录作为加速编译中间件（传入非基线版本固件包会立即因输入/补丁后 SHA-256 不匹配报错退出）：
 
 ```powershell
 # 直接传入未解压的原厂 .tgz 线刷包（也兼容传入已解压目录或 --firmware-dir）
 python scripts\extract_haotian_dxe.py --firmware <path_to_haotian_images_OS3.0.3.0.WOBCNXM.tgz> --skip-if-cached
 python scripts\extract_dada_dxe.py --firmware <path_to_dada_images_OS4.0.5.0.XOCCNXM.tgz> --skip-if-cached
+python scripts\extract_mayfly_dxe.py --firmware <path_to_FACTORY-MAYFLY-22.06.22_12.0> --skip-if-cached
 
 # 或使用通用归档提取工具单独从 .tgz 中秒级提取所需原始镜像（--print-cmd 可打印原生 tar -xzf 命令）
 python scripts\firmware_archive.py --archive <path_to_xiaomi_fastboot_rom.tgz> --out-dir extracted_rom_min --preset dxe
@@ -170,6 +171,9 @@ bash scripts/build.sh --device sm8750/xiaomi-dada
 
 # Redmi K90 Ultra (warsaw)
 bash scripts/build.sh --device sm8750/xiaomi-warsaw
+
+# Xiaomi 12S (mayfly)
+bash scripts/build.sh --device sm8475/xiaomi-mayfly
 ```
 
 ```powershell
@@ -192,7 +196,7 @@ python scripts\verify_rebuilt_images.py --device-spec sm8475/xiaomi-mayfly
 | 显示面板与控制台 | `1080x2400` AMOLED DSC CMD（`Panel_L3s_42_02_0a_amoled_dsc_cmd.xml`），`135` 列 x `126` 行 |
 | 引导与系统分区 | LUN4 `boot_a/b`（192 MiB）、`vendor_boot_a/b`（96 MiB）、`recovery_a/b`（100 MiB）、`dtbo_a/b`（24 MiB）、`vbmeta_a/b`；LUN0 `misc`（4 MiB）、`logfs`（8 MiB）、`devinfo`（16 MiB）、`vbmeta_system_a/b` |
 | 缺失分区 | 无 `dataext`、无 `init_boot_a/b`、无 `pvmfw_a/b`（Android 12 GKI 2.0 BootImg v4，ramdisk 位于 `boot.img` 内）；`super` 动态分区内无 `system_dlkm`（通过 `PcdPablSuperRequiredPartitions` 覆写为 `odm,product,system,system_ext,vendor,vendor_dlkm`） |
-| 固件包结构 | `uefi.elf` 内层 FV 采用 GZIP 压缩（GUID `1d301fe9-be79-4353-91c2-d23bc959ae0c`），原生包含 `FontDxe` |
+| 固件包结构 | `uefi.elf` 双内层 FV 采用 GZIP 压缩（GUID `1d301fe9-be79-4353-91c2-d23bc959ae0c`）；编译时统一使用开源 `AndromedaPkg/Driver/FontDxe/FontDxe.inf` 与 36 字节开源 `ACPI/DSDT.aml` 桩 |
 | 电量计与看门狗 | 无 `EXFG` 驱动，`PmicDxe` 原生通过只读 SPMI 读取电池电压；`QcomWDogDxe` 使用 SCM/SMC ID（非 Gunyah），故 `PcdBootHwWdogGuard = FALSE` |
 | BootImg 与输出 | BootImg v4（`pagesize=4096`，`os_version=12.0.0`，`os_patch_level=2022-05-01`），`uefi_mayfly_nosb_v4.img` |
 
@@ -257,6 +261,10 @@ python scripts\verify_rebuilt_images.py --device-spec sm8475/xiaomi-mayfly
 > **由于 `QcomChargerDxeLA.efi` 的 `BATT_THERM` 温度采样已被补丁替换为恒定返回 `25` °C，Post-ABL UEFI / Fastboot 运行期间软件层无法感知真实电池温度，UEFI 阶段的软件过温与低温充电保护处于失效状态。严禁在高温、低温、散热不良或无人值守状态下长时间停留在 Post-ABL UEFI / Fastboot 界面连接电源或充电，否则可能因电池异常发热引发鼓包、热失控起火、永久损坏硬件甚至造成人身伤害事故。**
 
 ### 构建与验证状态
+
+```powershell
+python scripts\extract_mayfly_dxe.py --firmware <path_to_FACTORY-MAYFLY-22.06.22_12.0> --skip-if-cached
+```
 
 ```bash
 bash scripts/build.sh --device sm8475/xiaomi-mayfly --clean

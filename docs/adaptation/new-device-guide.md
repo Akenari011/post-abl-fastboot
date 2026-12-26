@@ -67,7 +67,7 @@ tar -xzf <rom.tgz> -C extracted_rom_min --strip-components=2 --wildcards --occur
    - 核对 `FontDxe`（GUID `ed15ffd5-bc96-4107-9118-95366600188e`）是否存在于原厂 `uefi.elf`：若原厂未打包 `FontDxe`（例如小米 SM8750 系列机型），必须直接引用仓库内置的开源实现 `AndromedaPkg/Driver/FontDxe/FontDxe.inf`（注册 `sysfont2x`..`sysfont8x` HII 窄体 ASCII 字库），并在 `APRIORI.inc` 中置于 `HiiDatabaseDxe` 之后、`BdsDxe` 之前，禁止从其他机型复制闭源 `FontDxe.efi`。
    - Android 原厂固件不含 ACPI 表时，`ACPI/DSDT.aml` 直接使用 36 字节开源合法 ACPI `DSDT` 头部桩，禁止从第三方 WoA 或 MTP 包复制闭源 `DSDT.aml`。
 3. 配置显示面板与分辨率：
-   - 从 `uefi.elf` 的 `FREEFORM` 段提取全部 `Panel_*.xml`、`sprconfig_*.xml`、`PanelSimConfig.csv`、`logo1.bmp` 与 `*.cfg` 至 `Binaries/RawFiles/`，并在 `DXE.inc` 中保留原厂 FFS GUID（`uefiplat.cfg` 仅存文件即可，由 `Pakala.fdf` 打包进外层 FV）。
+   - 在设备提取脚本中从 `uefi.elf` 的 `FREEFORM` 段提取全部 `Panel_*.xml`、`sprconfig_*.xml`、`PanelSimConfig.csv`、`logo1.bmp` 与 `*.cfg` 至本地未追踪缓存目录 `extracted/<soc>/<device>/Binaries/RawFiles/`（严禁提交进 Git），并在 `DXE.inc` 中保留原厂 FFS GUID（`uefiplat.cfg` 仅由脚本提取存放即可，由 `Pakala.fdf` 打包进外层 FV）。
    - 查看目标机型面板 XML 中的 `HorizontalActive`、`VerticalActive`、`DSIDSCEnable` 与 `DSIEnableAutoRefresh`，在 `PcdsFixedAtBuild.dsc.inc` 中设置对应的分辨率与字符行列数（列数 `width / 8`、行数 `height / 19` 向下取整，例如 `1200x2670` 对应 `150` 列 x `140` 行）。
 
 ## 4. Post-ABL DXE 二进制兼容性补丁逆向定位

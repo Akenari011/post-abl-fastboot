@@ -6,7 +6,7 @@
 
 ## 已建档与参考机型
 
-- `sm8750/lenovo-tb522`（Lenovo Legion Tab Y900 13" / `TB522FU` / `mojito`，SM8750 / `PakalaPkg`）：已实机验证。具备 `oemowninfo`、RPMB `OemRegion`、`BoardIdDxe`、`BL_UNLOCK_SN1/2`、无基带 Wi-Fi-only 占位、7 个 Post-ABL 兼容性 DXE 补丁以及 NO_AVB LUN4 零空洞更名分区布局（`xbmeta_a` / `qvmfw_a` / `qvmfw_b`）。
+- `sm8750/lenovo-tb522`（Lenovo Legion Tab Y900 13" / `TB522FU` / `mojito`，SM8750 / `PakalaPkg`）：锁定 `ZUXOS_2.0.12.015_ST_260523`（`TB522FU_CN_OPEN_USER_Q00012.0_A16_ZUXOS_2.0.12.015_ST_260523`）单一原厂固件基线提取构建，已实机验证。具备 `oemowninfo`、RPMB `OemRegion`、`BoardIdDxe`、`BL_UNLOCK_SN1/2`、无基带 Wi-Fi-only 占位、开源 `AndromedaPkg/Driver/FontDxe/FontDxe.inf` 与 36 字节开源 `ACPI/DSDT.aml` 头部桩、7 个 Post-ABL 兼容性 DXE 补丁以及 NO_AVB LUN4 零空洞更名分区布局（`xbmeta_a` / `qvmfw_a` / `qvmfw_b`）。
 - `TB710FU`（SM8650，分支参考）：存在 RPMB `OemRegion`、`BoardIdDxe` 与 `BL_UNLOCK_SN1/2`，但该机型分区表中不存在 `oemowninfo` 分区。
 
 ## `OemPlatformLibLenovo` 能力开关矩阵
@@ -78,12 +78,18 @@
 
 ## 构建与校验命令
 
+构建 `lenovo-tb522`（锁定基线 `ZUXOS_2.0.12.015_ST_260523`）前，需先从对应版本的本地分区读回目录（如 `TB522_Readback_+2`，支持自动匹配 `_a` / `_b` 槽位 `uefi_<slot>.img` 与 `vendor_boot_<slot>.img` 并裁剪分区尾部全零填充）或原厂固件包严格按配置文件固定偏移提取并修补所需 DXE、`RawFiles`、36 字节开源 `ACPI/DSDT.aml` 桩及设备树产物，保留在本地未追踪的 `extracted/sm8750/lenovo-tb522/` 目录作为编译中间件：
+
+```powershell
+python scripts\extract_tb522_dxe.py --firmware <path_to_TB522_Readback_or_ZUXOS_2.0.12.015_ST_260523_ROM> --skip-if-cached
+```
+
 ```bash
 # 列出当前支持的所有设备配置档案
 bash scripts/build.sh --list-devices
 
 # 构建联想 TB522FU（或替换为新添加的 <soc>/<device>）
-bash scripts/build.sh --device sm8750/lenovo-tb522
+bash scripts/build.sh --device sm8750/lenovo-tb522 --clean
 ```
 
 在 Windows 端运行配置驱动校验：

@@ -34,6 +34,7 @@
 │   ├── verify_oem_rot.py         # 在线/离线校验 OEM RoT、FRS devinfo 状态与 KMKD 密钥链
 │   ├── extract_logfs.py          # 从导出的 logfs 镜像提取启动与内核崩溃日志
 │   ├── firmware_archive.py       # 从 .tgz/.tar.*/.zip 固件包按需快速提取轻量镜像（跳过 super.img 与整包解压）
+│   ├── extract_tb522_dxe.py      # 按锁定单一固件基线配置直接从读回目录或固件包提取修补 Lenovo TB522FU (mojito) DXE 并维护本地缓存中间件
 │   ├── extract_dada_dxe.py       # 按锁定单一固件基线配置直接从 .tgz 或目录提取修补 Xiaomi 15 (dada) DXE 并维护本地缓存中间件
 │   ├── extract_haotian_dxe.py    # 按锁定单一固件基线配置直接从 .tgz 或目录提取修补 Xiaomi 15 Pro (haotian) DXE 并维护本地缓存中间件
 │   ├── unpack_and_extract.py     # 参考/固件解包与 DXE 提取工具
@@ -72,7 +73,8 @@ bash scripts/setup_wsl_env.sh
 # 2. 查看已配置的设备清单
 bash scripts/build.sh --list-devices
 
-# 3. 全量干净构建指定设备（默认 sm8750/lenovo-tb522）
+# 3. 提取锁定基线原厂 DXE 缓存中间件并全量干净构建指定设备（默认 sm8750/lenovo-tb522）
+python3 scripts/extract_tb522_dxe.py --firmware <path_to_TB522_Readback_or_ROM> --skip-if-cached
 bash scripts/build.sh --device sm8750/lenovo-tb522 --clean
 # 或继续使用兼容包装脚本：
 bash scripts/build_pakala.sh
@@ -104,7 +106,7 @@ python scripts/package_release.py --device-spec sm8750/lenovo-tb522 --generate-u
 - `src_overlay/Platforms/QcomModulePkg/`：先以 `$WORK_DIR/clo_abl_edk2/QcomModulePkg/` 为 CLO 基线并恢复 `$WORK_DIR/mu_libufdt`，再用 `src_overlay/Platforms/QcomModulePkg/` 覆盖。
 - `src_overlay/Silicon/QC/Sm8750/`：`--clean` 时按设备 JSON 的 `silicon_seed_from`（如 `Silicon/QC/Sm8850/QcomPkg`）播种后再覆盖。
 - `src_overlay/patches/` 例外：已加入 `.gitignore` 并在同步时被 `--exclude=patches` 排除；`scripts/build.sh` 步骤 `[2/6]` 默认跳过导出（`EXPORT_PATCH=0`），仅在手动指定 `EXPORT_PATCH=1` 时对比 `$WORK_DIR/clo_abl_edk2/QcomModulePkg` 与 `$WORK_DIR/mu_aloha_platforms/Platforms/QcomModulePkg` 反向导出至 `src_overlay/patches/qcom_fastboot_esp_menu.patch`。
-- `extracted/<soc>/<device>/` 本地未追踪提取缓存（可选）：已加入 `.gitignore`。当通过提取脚本（如 `scripts/extract_haotian_dxe.py` 或 `scripts/extract_dada_dxe.py` 配合 `--skip-if-cached`）从锁定的原厂基线固件包生成本地 DXE 与设备树缓存中间件后，`scripts/build.sh` 步骤 `[1/6]` 会在同步 `src_overlay/` 之后自动将其叠加至 `$WORK_DIR/mu_aloha_platforms/Platforms/<Pkg>/Device/<device>/`（排除 `.extract_stamp.json` 等元数据），从而跳过重复提取以加速编译。
+- `extracted/<soc>/<device>/` 本地未追踪提取缓存（可选）：已加入 `.gitignore`。当通过提取脚本（如 `scripts/extract_tb522_dxe.py`、`scripts/extract_haotian_dxe.py` 或 `scripts/extract_dada_dxe.py` 配合 `--skip-if-cached`）从锁定的原厂基线固件包或分区读回目录生成本地 DXE 与设备树缓存中间件后，`scripts/build.sh` 步骤 `[1/6]` 会在同步 `src_overlay/` 之后自动将其叠加至 `$WORK_DIR/mu_aloha_platforms/Platforms/<Pkg>/Device/<device>/`（排除 `.extract_stamp.json` 等元数据），从而跳过重复提取以加速编译。
 
 以下中间源码在编译期由 `scripts/build.sh` 自动生成，请勿手改。除 `PablI18nIds.h` / `PablI18nData.h` 外，其余均直接写入 `$WORK_DIR` 且不回写 `src_overlay/`（已在 `.gitignore` 中忽略）：
 

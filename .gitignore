@@ -21,6 +21,8 @@
 /src_overlay/Platforms/QcomModulePkg/Library/BootLib/NoAvbPreInitBlob.h
 /src_overlay/Platforms/QcomModulePkg/Library/avb/NoAvbStockVbh.h
 /src_overlay/Platforms/QcomModulePkg/Library/FastbootLib/FastbootOemHelpGen.h
+/src_overlay/Platforms/PakalaPkg/Device/lenovo-tb522/Binaries/
+/src_overlay/Platforms/PakalaPkg/Device/lenovo-tb522/DeviceTreeBlob/Android/android-tb522.dtb
 /src_overlay/Platforms/PakalaPkg/Device/xiaomi-dada/Binaries/
 /src_overlay/Platforms/PakalaPkg/Device/xiaomi-dada/DeviceTreeBlob/Android/android-dada.dtb
 /src_overlay/Platforms/PakalaPkg/Device/xiaomi-haotian/Binaries/

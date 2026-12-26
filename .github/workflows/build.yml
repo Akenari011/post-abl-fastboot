@@ -19,7 +19,7 @@ on:
         required: false
         default: ""
       include_all_devices:
-        description: "Include non-release verification profiles (e.g. sm8750/nubia-rm10) when devices is blank"
+        description: "Include non-release verification profiles (generate_update_json=false) when devices is blank"
         type: boolean
         required: false
         default: false

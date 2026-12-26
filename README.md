@@ -20,9 +20,8 @@
 | `sm8750/xiaomi-dada` | Xiaomi 15（dada / O3） | SM8750 | ✅ |
 | `sm8750/xiaomi-warsaw` | Redmi K90 Ultra（warsaw / M332BF） | SM8750 | ✅ |
 | `sm8475/xiaomi-mayfly` | Xiaomi 12S（mayfly / L3S，非 NO_AVB / AVB2 透传参考实现） | SM8475 | ✅ |
-| `sm8750/nubia-rm10` | Nubia RedMagic 10 Pro（NX789S） | SM8750 | / |
 
-✅：完整支持；⌛️：验证中；❌：不支持；`/`：参考实现
+✅：完整支持；⌛️：验证中；❌：不支持
 
 其他厂商或新增机型请参阅下方多设备适配与厂商速查入口。
 

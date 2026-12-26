@@ -1983,35 +1983,6 @@ def main() -> None:
 
     report = verify_single_device(cfg, out_root, args.variant)
 
-    # Preserve legacy default behavior: when verifying default sm8750/lenovo-tb522,
-    # also verify freshly built sm8750/nubia-rm10 if present alongside it.
-    if not args.device_spec.strip() and cfg["soc"] == "sm8750" and cfg["device"] == "lenovo-tb522":
-        rm10_cfg = device_config.load_device_config("sm8750", "nubia-rm10")
-        tb_img = Path(report["v4_image"]["file"])
-        rm10_img = (
-            out_root
-            / "target"
-            / "product"
-            / "sm8750"
-            / "nubia-rm10"
-            / args.variant
-            / "images"
-            / rm10_cfg["bootimg"]["output_image_name"]
-        )
-        if rm10_img.is_file() and rm10_img.stat().st_mtime >= tb_img.stat().st_mtime - 120:
-            report["rm10_v3"] = verify_single_device(rm10_cfg, out_root, args.variant)
-            rep_path = (
-                out_root
-                / "target"
-                / "product"
-                / cfg["soc"]
-                / cfg["device"]
-                / args.variant
-                / "intermediates"
-                / "verification_report.json"
-            )
-            rep_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-
     print(json.dumps(report, indent=2))
     print("ALL VERIFICATION CHECKS PASSED.")
 

@@ -750,7 +750,7 @@ Full text of the Apache License, Version 2.0:
 During the repository's current transition period, device subdirectories under `src_overlay/Platforms/*/Device/*/` and `partition_table/` contain proprietary files extracted from stock OEM firmware packages, including:
 
 - Qualcomm Technologies, Inc. closed-source UEFI DXE drivers (`.efi`), dependency expressions (`.depex`), and configuration files (`.cfg`, `.xml`, `.csv`);
-- Device OEM proprietary drivers, display panel configurations, boot logos (`logo*.bmp`), compiled Device Tree Blobs (`DeviceTreeBlob/*.dtb`), ACPI tables (`ACPI/DSDT.aml`), and GPT templates (`partition_table/*.bin`) belonging to Lenovo, Xiaomi, Nubia, or other respective hardware vendors.
+- Device OEM proprietary drivers, display panel configurations, boot logos (`logo*.bmp`), compiled Device Tree Blobs (`DeviceTreeBlob/*.dtb`), ACPI tables (`ACPI/DSDT.aml`), and GPT templates (`partition_table/*.bin`) belonging to Lenovo, Xiaomi, or other respective hardware vendors.
 
 **Important Legal Notice**:
 1. These files are **NOT** open-source software and are **EXPLICITLY EXCLUDED** from the project's [LICENSE](LICENSE).

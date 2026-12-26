@@ -25,7 +25,7 @@
 │   ├── requirements.lock.txt     # 锁定的 Python 3.11 依赖版本清单
 │   ├── device_config.py          # 解析并导出 config/devices/<soc>/<device>.json 配置
 │   ├── build.sh                  # 统一多硅片/多机型构建入口（同步 src_overlay、BootShim、镜像打包、模块与 update.json）
-│   ├── build_pakala.sh           # 向后兼容包装脚本（调用 build.sh，支持 BUILD_RM10=1）
+│   ├── build_pakala.sh           # 向后兼容包装脚本（调用 build.sh）
 │   ├── generate_update_json.py   # 读取 VERSION、提交计数与镜像 SHA-256 生成 update.json
 │   ├── package_release.py        # 按设备配置整理 dist 发布目录并打包 _intermediates.zip
 │   ├── gpt_tool.py               # LUN4 GPT4 解析、CRC32 校验修复、差异比对与零空洞更名（noavb-rename / restore）工具
@@ -65,7 +65,7 @@ output/
     └── <soc>/<device>/                      # 执行 package_release.py 后生成的精简发布包
 ```
 
-可通过 `scripts/build.sh --device <soc>/<device>` 指定 `config/devices/<soc>/<device>.json` 中的任意设备配置（兼容包装脚本 `scripts/build_pakala.sh` 以及 `BUILD_SOC`、`TARGET_DEVICE`、`BUILD_TARGET`、`BUILD_FLAVOR`、`BUILD_VARIANT`、`BUILD_MODULE`、`GENERATE_UPDATE_JSON`、`BUILD_RM10` 等原有环境变量）：
+可通过 `scripts/build.sh --device <soc>/<device>` 指定 `config/devices/<soc>/<device>.json` 中的任意设备配置（兼容包装脚本 `scripts/build_pakala.sh` 以及 `BUILD_SOC`、`TARGET_DEVICE`、`BUILD_TARGET`、`BUILD_FLAVOR`、`BUILD_VARIANT`、`BUILD_MODULE`、`GENERATE_UPDATE_JSON` 等原有环境变量）：
 
 ```bash
 # 1. 首次初始化 WSL2 构建环境（克隆 mu_aloha_platforms、安装 Python 3.11 依赖与 nuget）
@@ -85,7 +85,7 @@ bash scripts/build.sh --device sm8750/lenovo-tb522 --incremental
 
 # 4. 校验生成的镜像、OEM 能力边界与硬件补丁（需确认输出 ALL VERIFICATION CHECKS PASSED.）
 python3 scripts/verify_rebuilt_images.py
-python3 scripts/verify_rebuilt_images.py --device-spec sm8750/nubia-rm10
+python3 scripts/verify_rebuilt_images.py --device-spec sm8750/lenovo-tb522
 python3 scripts/verify_rebuilt_images.py --all-built
 
 # 5. 可选：按设备配置归档产物到 output/dist/<soc>/<device>/

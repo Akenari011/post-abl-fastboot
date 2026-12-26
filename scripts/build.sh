@@ -546,7 +546,6 @@ fi
 
 # Clean stale legacy flat outputs in output/
 rm -f "${OUT_DIR}"/uefi_tb522_nosb_v*.img \
-      "${OUT_DIR}/uefi_rm10_repro_v3.img" \
       "${OUT_DIR}"/SM8750_EFI_*_NOSB.fd \
       "${OUT_DIR}/tb522_sm8750_mojito.dtb" \
       "${OUT_DIR}/pabl_ota_bridge.zip" \

@@ -6,7 +6,7 @@
 
 ## 已建档机型
 
-- `sm8750/xiaomi-haotian`（Xiaomi 15 Pro / `haotian` / 内部代号 `O2`，SM8750 / `PakalaPkg`）：基于 HyperOS `OS3.0.3.0.WOBCNXM`（Android 16）提取固件构建并在 HyperOS 4（`OS4.0.5.0.XOBCN`）真机上完成实测验证。已通过 PABL-FB 启动、NO_AVB 内核引导（集成 `OemPlatformLibXiaomi` 厂商扩展）、FBE 用户数据解密，以及在保留用户数据的前提下自由切换有 PABL 与无 PABL 状态。具备 `1440x3200` LTPO CMD 模式屏幕适配、`HWFence Shmem` 内存隔离、8 个 Post-ABL DXE 二进制补丁（含 `EXFG` 只读 I2C 外置电量计支持）与 BootImg v4 输出。
+- `sm8750/xiaomi-haotian`（Xiaomi 15 Pro / `haotian` / 内部代号 `O2`，SM8750 / `PakalaPkg`）：锁定 HyperOS `OS3.0.3.0.WOBCNXM`（Android 16）单一原厂固件基线提取构建并在 HyperOS 4（`OS4.0.5.0.XOBCN`）真机上完成实测验证。已通过 PABL-FB 启动、NO_AVB 内核引导（集成 `OemPlatformLibXiaomi` 厂商扩展）、FBE 用户数据解密，以及在保留用户数据的前提下自由切换有 PABL 与无 PABL 状态。具备 `1440x3200` LTPO CMD 模式屏幕适配、开源 `AndromedaPkg/Driver/FontDxe/FontDxe.inf` 与 36 字节开源 `ACPI/DSDT.aml` 头部桩、`HWFence Shmem` 内存隔离、8 个 Post-ABL DXE 二进制补丁（含 `EXFG` 只读 I2C 外置电量计支持）与 BootImg v4 输出。
 - `sm8750/xiaomi-dada`（Xiaomi 15 / `dada` / 内部代号 `O3`，SM8750 / `PakalaPkg`）：锁定 HyperOS 4 `OS4.0.5.0.XOCCNXM`（Android 17）单一原厂固件基线构建并通过编译与静态校验（待实机验证）。具备 `1200x2670` LTPO CMD 模式屏幕适配（`Panel_O3_*` 与 `sprconfig_o3_*`）、开源 `AndromedaPkg/Driver/FontDxe/FontDxe.inf` 与 36 字节开源 `ACPI/DSDT.aml` 头部桩、`HWFence Shmem` 内存隔离、针对 `OS4.0.5.0.XOCCNXM` 驱动重新定位的 8 个 Post-ABL DXE 补丁、`OemPlatformLibXiaomi`、零配置 `android_ota` 更名分区映射与 BootImg v4 输出。
 - `sm8750/xiaomi-warsaw`（Redmi K90 Ultra / `warsaw` / 型号 `M332BF`，SM8750 / `PakalaPkg`）：基于 HyperOS `OS4.0.8.0.XHPCNXM`（Android 17）固件提取构建与静态校验，并附设备所有者提供的 PABL-FB 与 Android OTA Bridge 实机运行照片（照片对应构建版本见下文）。运行环境必须使用 3.0.302.0 版本的 ABL 和 XBL。按 `haotian` 的 NO_AVB 适配流程完成：`supports_no_avb` 保持启用、`has_xiaomi_miproduct_noavb_patch=true`、保留 8 个 warsaw Post-ABL DXE 补丁、不加载 `GlinkDxe`、不跳过 `TzDxeLA`/TA 加载；配合 NO_AVB 零空洞更名分区表使用（`xbmeta_a` / `qvmfw_a` / `qvmfw_b`）。具备 `1280x2772` LTPO CMD 模式屏幕适配（原厂 `Panel_P12X_42_02_0a_dsc_cmd.xml`，原厂 `uefi.elf` 同时保留 `Panel_P11_*` 与 `Panel_P12X_*`）、`OemPlatformLibXiaomi`、零配置 `android_ota` 更名分区映射与 BootImg v4 输出。原厂 `uefi.elf` 无 `FontDxe`，复用纯 HII 驱动 `FontDxe`；`dtbo` 中 `qcom,dsi-default-panel` 指向通用 `nt37801_wqhd_plus_vid`，而 `xiaomi,panel-id='P12X B'`、`Panel_P12X` XML 与触摸 1280x2772 均指向 P12X，当前按 P12X 适配；实机运行照片已确认该适配下菜单显示正常，`dtbo` 默认面板指针与最终点亮面板仍建议结合日志复核。
 - `sm8475/xiaomi-mayfly`（Xiaomi 12S / `mayfly` / 内部代号 `L3S`，SM8475 / Cape / `WaipioPkg`）：基于 `FACTORY-MAYFLY-22.06.22_12.0` 工厂固件提取构建并在 HyperOS `OS3.0.3.0.VLTCNXM` 真机上完成全功能实测验证（PABL-FB 菜单引导、Super 健康检查、PM8350B QBG 实时电池电压显示、非 NO_AVB RPMB 隐藏与拦截、以及 AVB2 透传尾随引导进入 Android 均已确认正常工作）。本机是项目首台非 NO_AVB 机型的参考实现（`PcdPablNoAvbSupported = FALSE`，通过补丁跳过 Post-ABL 下的 TZ/TA 加载并彻底关掉 RPMB 读写与信息展示），且无 `DATAEXT`、`init_boot`、`pvmfw`、`system_dlkm` 分区，用于引导无 AVB 签名的宽容内核及 DSU 测试。具备 `1080x2400` AMOLED CMD 模式屏幕适配、原生 `FontDxe`、可配置 `PcdPablSuperRequiredPartitions` 健康检查、无 `EXFG` / 免 `ProjectInfoDxe` 的原生只读 SPMI QBG 电量采样、8 个 Post-ABL DXE 二进制补丁与 BootImg v4 输出。
@@ -21,7 +21,7 @@
 | 控制台列 / 行 | `180` 列 x `168` 行 | `150` 列 x `140` 行 |
 | 引导与系统分区 | LUN4 `boot_a/b`（96 MiB）、`init_boot_a/b`（8 MiB）、`vendor_boot_a/b`（96 MiB）、`dtbo_a/b`（24 MiB）；LUN0 `logfs`（8 MiB）、`misc`（4 MiB） | 同左（LUN4 `boot_a/b` 96 MiB、`init_boot_a/b` 8 MiB、`vendor_boot_a/b` 96 MiB、`dtbo_a/b` 24 MiB、`recovery_a/b` 100 MiB；LUN0 `logfs` 8 MiB、`misc` 4 MiB） |
 | BootImg 与厂商库 | BootImg v4（`pagesize=4096`，`uefi_haotian_nosb_v4.img`），绑定 `OemPlatformLibXiaomi.inf` | BootImg v4（`pagesize=4096`，`uefi_dada_nosb_v4.img`），绑定 `OemPlatformLibXiaomi.inf` |
-| 字体驱动回退 | 原厂 `uefi.elf` 无 `FontDxe`，复用纯 HII 驱动 `FontDxe` | 原厂 `uefi.elf` 无 `FontDxe`，使用开源 `AndromedaPkg/Driver/FontDxe/FontDxe.inf`（ACPI 使用 36 字节开源 `DSDT.aml` 桩） |
+| 字体驱动回退 | 原厂 `uefi.elf` 无 `FontDxe`，使用开源 `AndromedaPkg/Driver/FontDxe/FontDxe.inf`（ACPI 使用 36 字节开源 `DSDT.aml` 桩） | 原厂 `uefi.elf` 无 `FontDxe`，使用开源 `AndromedaPkg/Driver/FontDxe/FontDxe.inf`（ACPI 使用 36 字节开源 `DSDT.aml` 桩） |
 
 ## 内存映射与 `HWFence Shmem` 隔离（`haotian` / `dada` 通用）
 
@@ -150,10 +150,11 @@ Redmi K90 Ultra（`warsaw` / `OS4.0.8.0.XHPCNXM`）实机运行记录：
 
 ## 构建与校验命令
 
-如需从与锁定基线版本（`OS4.0.5.0.XOCCNXM`）一致的本地原厂 `.tgz` 压缩线刷包（或已解压目录）严格按配置文件固定偏移提取并修补 `xiaomi-dada` 所需 DXE、`RawFiles`、36 字节开源 `ACPI/DSDT.aml` 桩及设备树产物，脚本会自动通过 `tar` 流式提前截断读取 `uefi.elf` 与 `vendor_boot.img`（无需解压 10+ GiB 的 `super.img` 与整包文件夹），并将产物保留在本地未追踪的 `extracted/sm8750/xiaomi-dada/` 目录作为加速编译中间件（传入非基线版本固件包会立即因输入/补丁后 SHA-256 不匹配报错退出）：
+构建 `xiaomi-haotian`（锁定基线 `OS3.0.3.0.WOBCNXM`）与 `xiaomi-dada`（锁定基线 `OS4.0.5.0.XOCCNXM`）前，需先从对应版本的本地原厂 `.tgz` 压缩线刷包（或已解压目录）严格按配置文件固定偏移提取并修补所需 DXE、`RawFiles`、36 字节开源 `ACPI/DSDT.aml` 桩及设备树产物。脚本会自动通过 `tar` 流式提前截断读取 `uefi.elf` 与 `vendor_boot.img`（无需解压 10+ GiB 的 `super.img` 与整包文件夹），并将产物保留在本地未追踪的 `extracted/sm8750/<device>/` 目录作为加速编译中间件（传入非基线版本固件包会立即因输入/补丁后 SHA-256 不匹配报错退出）：
 
 ```powershell
 # 直接传入未解压的原厂 .tgz 线刷包（也兼容传入已解压目录或 --firmware-dir）
+python scripts\extract_haotian_dxe.py --firmware <path_to_haotian_images_OS3.0.3.0.WOBCNXM.tgz> --skip-if-cached
 python scripts\extract_dada_dxe.py --firmware <path_to_dada_images_OS4.0.5.0.XOCCNXM.tgz> --skip-if-cached
 
 # 或使用通用归档提取工具单独从 .tgz 中秒级提取所需原始镜像（--print-cmd 可打印原生 tar -xzf 命令）

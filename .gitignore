@@ -23,6 +23,8 @@
 /src_overlay/Platforms/QcomModulePkg/Library/FastbootLib/FastbootOemHelpGen.h
 /src_overlay/Platforms/PakalaPkg/Device/xiaomi-dada/Binaries/
 /src_overlay/Platforms/PakalaPkg/Device/xiaomi-dada/DeviceTreeBlob/Android/android-dada.dtb
+/src_overlay/Platforms/PakalaPkg/Device/xiaomi-haotian/Binaries/
+/src_overlay/Platforms/PakalaPkg/Device/xiaomi-haotian/DeviceTreeBlob/Android/android-haotian.dtb
 
 # Python / build temporary artifacts
 __pycache__/

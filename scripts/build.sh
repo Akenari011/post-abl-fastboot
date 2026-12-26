@@ -66,6 +66,15 @@ eval "$(python3 "${SCRIPT_DIR}/device_config.py" --device "${DEVICE_SPEC}" --she
 
 BUILD_SOC="${CFG_SOC}"
 TARGET_DEVICE="${CFG_DEVICE}"
+
+if [ "${CFG_NEEDS_FW_EXTRACT:-0}" = "1" ] && \
+   [ ! -d "${REPO_WIN}/src_overlay/Platforms/${CFG_PACKAGE}/Device/${TARGET_DEVICE}/Binaries" ]; then
+    if ! python3 "${SCRIPT_DIR}/extract_dxe.py" --device "${CFG_DEVICE_SPEC}" --skip-if-cached; then
+        echo "ERROR: Missing or stale extracted DXE middleware for ${CFG_DEVICE_SPEC} (baseline: ${CFG_FW_BASELINE})." >&2
+        echo "       Run first: python3 scripts/extract_dxe.py --device ${CFG_DEVICE_SPEC} --firmware <stock_rom_or_seed_archive>" >&2
+        exit 1
+    fi
+fi
 BUILD_TARGET="${BUILD_TARGET:-DEBUG}"
 BUILD_FLAVOR="${BUILD_FLAVOR:-nosb}"
 BUILD_VARIANT="${BUILD_VARIANT:-$(printf '%s_%s' "${BUILD_FLAVOR}" "${BUILD_TARGET}" | tr '[:upper:]' '[:lower:]')}"

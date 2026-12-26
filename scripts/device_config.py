@@ -117,6 +117,7 @@ def emit_shell_env(cfg: dict) -> str:
     bootimg = cfg["bootimg"]
     release = cfg["release"]
     interm_dtb = bootimg.get("intermediate_dtb") or {}
+    fw_extract = cfg.get("firmware_extract") or {}
     extra_submods = " ".join(cfg.get("extra_submodules") or [])
     device_spec = f"{cfg['soc']}/{cfg['device']}"
     bootimg_cmdline = build_bootimg_device_cmdline(cfg)
@@ -148,6 +149,8 @@ def emit_shell_env(cfg: dict) -> str:
         "CFG_INTERM_DTB_SRC": interm_dtb.get("src") or "",
         "CFG_INTERM_DTB_DST": interm_dtb.get("dst") or "",
         "CFG_RELEASE_GEN_UPDATE_JSON": "1" if release.get("generate_update_json", False) else "0",
+        "CFG_NEEDS_FW_EXTRACT": "1" if bool(fw_extract) else "0",
+        "CFG_FW_BASELINE": str(fw_extract.get("baseline_version") or ""),
     }
     return "\n".join(f"{k}={shlex.quote(v)}" for k, v in env_map.items())
 

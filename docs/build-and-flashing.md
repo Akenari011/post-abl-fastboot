@@ -193,4 +193,5 @@ python scripts/gpt_tool.py patch broken_gpt_main4.bin --mode fix-crc -o fixed_gp
 多设备自动构建、校验、模块打包与 Draft Release 由 [.github/workflows/build.yml](../.github/workflows/build.yml) 定义。触发输入参数、工具链与上游版本锁定、缓存策略以及产物汇总逻辑均以该 YAML 为准：
 
 - `prepare` -> `build`（并行矩阵，默认选取 `release.generate_update_json=true` 的机型）与 `build-module`（Android OTA Bridge）全部通过后，`draft-release` 会按输入选项创建 Git Tag、汇总多设备产物与 `update.json` 并发布 Draft Release。
+- 闭源固件种子拉取：已移除仓库内闭源 `Binaries/` 追踪并声明 `firmware_extract` 的机型，会在 `build` 矩阵中通过 Actions Secret `FW_SEED_GH_TOKEN`（仅对私有种子仓库具备 `Contents: Read-only` 权限的 Fine-grained PAT）从私有种子仓库 Release（可通过 Repository Variables `FW_SEED_REPO` 与 `FW_SEED_TAG` 覆盖，默认 `<owner>/post-abl-fastboot-seeds` 与 `seeds-v1`；可选通过 `FW_SEED_PASSPHRASE` 解密 `.enc` 种子包）下载通过 `scripts/extract_dxe.py --export-seed` 导出的最小未打补丁种子归档（`seed_asset`），并在临时目录完成 SHA-256 强校验与补丁提取后立即销毁种子副本，不写入 `actions/cache`；未配置 `FW_SEED_GH_TOKEN` 的外部 Fork 在 `create_draft_release=false` 且未显式指定 `devices` 时会自动跳过需种子的固件矩阵并继续构建 `build-module` 等纯开源组件。
 - 若在 `main` 分支触发并启用 `sync_update_json`，需提前在仓库 Settings -> Actions -> General 中允许工作流创建 Tag、Release 并写入分支，且 `main` 分支保护未拦截 `github-actions[bot]`。

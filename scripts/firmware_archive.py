@@ -39,6 +39,7 @@ TAR_SUFFIXES = (
     ".tar",
 )
 ARCHIVE_SUFFIXES = TAR_SUFFIXES + (".zip",)
+SMALL_TAR_DIRECT_STREAM_BYTES = 64 * 1024 * 1024
 
 PRESET_DXE: tuple[str, ...] = (
     "uefi.elf",
@@ -298,7 +299,11 @@ def extract_selected_files(
         if source.name.lower().endswith(".zip"):
             found = _extract_zip_selected(source, staging, unique_names)
         elif is_tar_archive_path(source):
-            flavor = detect_system_tar_flavor()
+            flavor = (
+                detect_system_tar_flavor()
+                if source.stat().st_size > SMALL_TAR_DIRECT_STREAM_BYTES
+                else None
+            )
             if flavor is not None:
                 found = _extract_tar_with_system_tar(
                     source,

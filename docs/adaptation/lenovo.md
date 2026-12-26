@@ -78,10 +78,10 @@
 
 ## 构建与校验命令
 
-构建 `lenovo-tb522`（锁定基线 `ZUXOS_2.0.12.015_ST_260523`）前，需先从对应版本的本地分区读回目录（如 `TB522_Readback_+2`，支持自动匹配 `_a` / `_b` 槽位 `uefi_<slot>.img` 与 `vendor_boot_<slot>.img` 并裁剪分区尾部全零填充）或原厂固件包严格按配置文件固定偏移提取并修补所需 DXE、`RawFiles`、36 字节开源 `ACPI/DSDT.aml` 桩及设备树产物，保留在本地未追踪的 `extracted/sm8750/lenovo-tb522/` 目录作为编译中间件：
+构建 `lenovo-tb522`（锁定基线 `ZUXOS_2.0.12.015_ST_260523`）前，需使用统一提取脚本 `scripts/extract_dxe.py` 从对应版本的本地分区读回目录（如 `TB522_Readback_+2`，支持自动匹配 `_a` / `_b` 槽位 `uefi_<slot>.img` 与 `vendor_boot_<slot>.img` 并裁剪分区尾部全零填充）、原厂固件包或最小种子归档严格按配置文件固定偏移提取并修补所需 DXE、`RawFiles` 及 Android 设备树产物，保留在本地未追踪的 `extracted/sm8750/lenovo-tb522/` 目录作为编译中间件：
 
 ```powershell
-python scripts\extract_tb522_dxe.py --firmware <path_to_TB522_Readback_or_ZUXOS_2.0.12.015_ST_260523_ROM> --skip-if-cached
+python scripts\extract_dxe.py --device sm8750/lenovo-tb522 --firmware <path_to_TB522_Readback_or_ZUXOS_2.0.12.015_ST_260523_ROM> --skip-if-cached
 ```
 
 ```bash

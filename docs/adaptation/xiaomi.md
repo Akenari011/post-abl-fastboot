@@ -150,14 +150,14 @@ Redmi K90 Ultra（`warsaw` / `OS4.0.8.0.XHPCNXM`）实机运行记录：
 
 ## 构建与校验命令
 
-构建 `xiaomi-haotian`（锁定基线 `OS3.0.3.0.WOBCNXM`）、`xiaomi-dada`（锁定基线 `OS4.0.5.0.XOCCNXM`）、`xiaomi-warsaw`（锁定基线 `OS4.0.8.0.XHPCNXM`）与 `xiaomi-mayfly`（锁定基线 `FACTORY-MAYFLY-22.06.22_12.0`）前，需先从对应版本的本地原厂 `.tgz` 压缩线刷包（或已解压目录）严格按配置文件固定偏移提取并修补所需 DXE、`RawFiles`、36 字节开源 `ACPI/DSDT.aml` 桩及设备树产物。脚本会自动通过 `tar` 流式提前截断读取 `uefi.elf` 与 `vendor_boot.img`（无需解压 10+ GiB 的 `super.img` 与整包文件夹），并将产物保留在本地未追踪的 `extracted/<soc>/<device>/` 目录作为加速编译中间件（传入非基线版本固件包会立即因输入/补丁后 SHA-256 不匹配报错退出）：
+构建 `xiaomi-haotian`（锁定基线 `OS3.0.3.0.WOBCNXM`）、`xiaomi-dada`（锁定基线 `OS4.0.5.0.XOCCNXM`）、`xiaomi-warsaw`（锁定基线 `OS4.0.8.0.XHPCNXM`）与 `xiaomi-mayfly`（锁定基线 `FACTORY-MAYFLY-22.06.22_12.0`）前，需使用统一提取脚本 `scripts/extract_dxe.py` 从对应版本的本地原厂 `.tgz` 压缩线刷包、已解压目录或最小种子包严格按配置文件固定偏移提取并修补所需 DXE、`RawFiles` 及 Android 设备树产物（36 字节开源 `ACPI/DSDT.aml` 桩与 72 字节空 Linux FDT 桩已在 `src_overlay/` 中直接提供）。脚本会自动通过 `tar` 流式提前截断读取 `uefi.elf` 与 `vendor_boot.img`（无需解压 10+ GiB 的 `super.img` 与整包文件夹），并将产物保留在本地未追踪的 `extracted/<soc>/<device>/` 目录作为加速编译中间件（传入非基线版本固件包会立即因输入/补丁后 SHA-256 不匹配报错退出）：
 
 ```powershell
-# 直接传入未解压的原厂 .tgz 线刷包（也兼容传入已解压目录或 --firmware-dir）
-python scripts\extract_haotian_dxe.py --firmware <path_to_haotian_images_OS3.0.3.0.WOBCNXM.tgz> --skip-if-cached
-python scripts\extract_dada_dxe.py --firmware <path_to_dada_images_OS4.0.5.0.XOCCNXM.tgz> --skip-if-cached
-python scripts\extract_warsaw_dxe.py --firmware <path_to_warsaw_images_OS4.0.8.0.XHPCNXM.tgz> --skip-if-cached
-python scripts\extract_mayfly_dxe.py --firmware <path_to_FACTORY-MAYFLY-22.06.22_12.0> --skip-if-cached
+# 直接传入未解压的原厂 .tgz 线刷包（也兼容传入已解压目录、最小种子包或 --firmware-dir）
+python scripts\extract_dxe.py --device sm8750/xiaomi-haotian --firmware <path_to_haotian_images_OS3.0.3.0.WOBCNXM.tgz> --skip-if-cached
+python scripts\extract_dxe.py --device sm8750/xiaomi-dada --firmware <path_to_dada_images_OS4.0.5.0.XOCCNXM.tgz> --skip-if-cached
+python scripts\extract_dxe.py --device sm8750/xiaomi-warsaw --firmware <path_to_warsaw_images_OS4.0.8.0.XHPCNXM.tgz> --skip-if-cached
+python scripts\extract_dxe.py --device sm8475/xiaomi-mayfly --firmware <path_to_FACTORY-MAYFLY-22.06.22_12.0> --skip-if-cached
 
 # 或使用通用归档提取工具单独从 .tgz 中秒级提取所需原始镜像（--print-cmd 可打印原生 tar -xzf 命令）
 python scripts\firmware_archive.py --archive <path_to_xiaomi_fastboot_rom.tgz> --out-dir extracted_rom_min --preset dxe
@@ -264,7 +264,7 @@ python scripts\verify_rebuilt_images.py --device-spec sm8475/xiaomi-mayfly
 ### 构建与验证状态
 
 ```powershell
-python scripts\extract_mayfly_dxe.py --firmware <path_to_FACTORY-MAYFLY-22.06.22_12.0> --skip-if-cached
+python scripts\extract_dxe.py --device sm8475/xiaomi-mayfly --firmware <path_to_FACTORY-MAYFLY-22.06.22_12.0> --skip-if-cached
 ```
 
 ```bash

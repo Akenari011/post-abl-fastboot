@@ -27,6 +27,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import device_config  # noqa: E402
+import extract_dxe  # noqa: E402
 import gen_fastboot_oem_help  # noqa: E402
 import gpt_tool  # noqa: E402
 
@@ -1237,7 +1238,12 @@ def inspect_target_image(img_path: Path, cfg: dict) -> dict:
 
     vcfg = cfg["verify"]
     overlay_dir, dxe_ref_dir = resolve_device_dirs(cfg)
-    expected_qcom = collect_inf_guids(dxe_ref_dir)
+    dxe_catalog = extract_dxe.load_qcom_guid_catalog()
+    overlay_manifest = extract_dxe.load_device_overlay_manifest(cfg, dxe_catalog)
+    manifest_guid_by_drv = {
+        drv_dir: guid_l for drv_dir, guid_l, _ in overlay_manifest["dxe_specs"]
+    }
+    expected_qcom = collect_inf_guids(dxe_ref_dir) | set(manifest_guid_by_drv.values())
     omitted = {g.lower() for g in (vcfg.get("omitted_dxe_guids") or [])}
     expected_qcom -= omitted
     missing_qcom = sorted(expected_qcom - inner_guids)
@@ -1283,7 +1289,9 @@ def inspect_target_image(img_path: Path, cfg: dict) -> dict:
             )
             prev_idx = cur_idx
 
+    patched_sha_map = dict(((cfg.get("firmware_extract") or {}).get("patched_dxe_sha256")) or {})
     for drv_name, patches in (vcfg.get("dxe_binary_patches") or {}).items():
+        resolved_guid = manifest_guid_by_drv.get(drv_name)
         drv_dir = overlay_dir / "Binaries" / "QcomPkg" / "Drivers" / drv_name
         drv_inf = drv_dir / f"{drv_name}.inf"
         if not drv_inf.exists() and drv_dir.is_dir():
@@ -1293,10 +1301,18 @@ def inspect_target_image(img_path: Path, cfg: dict) -> dict:
             drv_inf = ref_dir / f"{drv_name}.inf"
             if not drv_inf.exists() and ref_dir.is_dir():
                 drv_inf = next(ref_dir.glob("*.inf"), drv_inf)
-        inf_txt = drv_inf.read_text(encoding="utf-8")
-        m_guid = re.search(r"FILE_GUID\s*=\s*([0-9A-Fa-f-]+)", inf_txt)
-        assert m_guid is not None, f"Cannot find {drv_name} FILE_GUID"
-        drv_pe = get_pe_by_guid(str(uuid.UUID(m_guid.group(1))))
+        if drv_inf.is_file():
+            inf_txt = drv_inf.read_text(encoding="utf-8")
+            m_guid = re.search(r"FILE_GUID\s*=\s*([0-9A-Fa-f-]+)", inf_txt)
+            assert m_guid is not None, f"Cannot find {drv_name} FILE_GUID in {drv_inf}"
+            disk_guid = str(uuid.UUID(m_guid.group(1))).lower()
+            if resolved_guid is not None:
+                assert disk_guid == resolved_guid, (
+                    f"{drv_name}: INF FILE_GUID ({disk_guid}) != catalog GUID ({resolved_guid})"
+                )
+            resolved_guid = disk_guid
+        assert resolved_guid is not None, f"Cannot resolve {drv_name} FILE_GUID"
+        drv_pe = get_pe_by_guid(resolved_guid)
         for off_val, patch_hex in patches:
             off = device_config.parse_int(off_val)
             exp = bytes.fromhex(patch_hex)
@@ -1304,6 +1320,13 @@ def inspect_target_image(img_path: Path, cfg: dict) -> dict:
             assert got == exp, (
                 f"{img_path.name}: {drv_name}.efi patch mismatch @ 0x{off:x}: "
                 f"got {got.hex()}, expected {patch_hex}"
+            )
+        if drv_name in patched_sha_map:
+            exp_pe_sha = patched_sha_map[drv_name].lower()
+            got_pe_sha = sha256_bytes(drv_pe)
+            assert got_pe_sha == exp_pe_sha, (
+                f"{img_path.name}: {drv_name}.efi post-patch SHA-256 mismatch "
+                f"(got {got_pe_sha}, expected {exp_pe_sha})"
             )
 
     bds_boot_order = None
@@ -1887,6 +1910,66 @@ def verify_noavb_vbh(img_path: Path, cfg: dict, fd_bytes: bytes) -> dict:
     }
 
 
+def verify_declarative_extract_profile(cfg: dict, product_out: Path) -> dict:
+    legacy_scripts = sorted(p.name for p in SCRIPTS_DIR.glob("extract_*_dxe.py"))
+    assert not legacy_scripts, (
+        f"Legacy per-device DXE extraction scripts must not exist alongside extract_dxe.py: {legacy_scripts}"
+    )
+
+    ext_cfg = cfg.get("firmware_extract") or {}
+    assert ext_cfg.get("baseline_version"), f"{cfg['_config_path']}: missing firmware_extract.baseline_version"
+    assert ext_cfg.get("uefi_elf_sha256"), f"{cfg['_config_path']}: missing firmware_extract.uefi_elf_sha256"
+
+    catalog = extract_dxe.load_qcom_guid_catalog()
+    manifest = extract_dxe.load_device_overlay_manifest(cfg, catalog)
+    exp_raw = ext_cfg.get("expected_raw_files_count")
+    assert isinstance(exp_raw, int) and exp_raw == len(manifest["freeform_specs"]), (
+        f"{cfg['_config_path']}: expected_raw_files_count ({exp_raw}) != "
+        f"DXE.inc FREEFORM + uefiplat.cfg count ({len(manifest['freeform_specs'])})"
+    )
+
+    patch_keys = set(((cfg.get("verify") or {}).get("dxe_binary_patches") or {}).keys())
+    sha_keys = set((ext_cfg.get("patched_dxe_sha256") or {}).keys())
+    assert patch_keys == sha_keys, (
+        f"{cfg['_config_path']}: dxe_binary_patches keys ({sorted(patch_keys)}) != "
+        f"patched_dxe_sha256 keys ({sorted(sha_keys)})"
+    )
+
+    overlay_dev_dir = ROOT / "src_overlay" / "Platforms" / cfg["package"] / "Device" / cfg["device"]
+    assert not (overlay_dev_dir / "Binaries").exists(), (
+        f"Proprietary Binaries/ must not reside under src_overlay: {overlay_dev_dir / 'Binaries'}"
+    )
+    rel_dtb = extract_dxe.resolve_intermediate_dtb_relpath(cfg)
+    interm_dtb_checked = False
+    if rel_dtb is not None:
+        exp_dtb_sha = (ext_cfg.get("android_dtb_sha256") or "").lower()
+        assert len(exp_dtb_sha) == 64, (
+            f"{cfg['_config_path']}: firmware_extract.android_dtb_sha256 must be a 64-hex SHA-256"
+        )
+        assert not (overlay_dev_dir / Path(rel_dtb)).exists(), (
+            f"Proprietary Android DTB must not reside under src_overlay: {overlay_dev_dir / Path(rel_dtb)}"
+        )
+        interm_dst = ((cfg.get("bootimg") or {}).get("intermediate_dtb") or {}).get("dst")
+        if interm_dst:
+            built_dtb = product_out / "intermediates" / interm_dst
+            if built_dtb.is_file():
+                got_dtb_sha = sha256_bytes(built_dtb.read_bytes())
+                assert got_dtb_sha == exp_dtb_sha, (
+                    f"{built_dtb.name}: SHA-256 ({got_dtb_sha}) != "
+                    f"firmware_extract.android_dtb_sha256 ({exp_dtb_sha})"
+                )
+                interm_dtb_checked = True
+
+    return {
+        "baseline_version": ext_cfg["baseline_version"],
+        "seed_asset": ext_cfg.get("seed_asset") or f"{cfg['soc']}-{cfg['device']}.tar.xz",
+        "dxe_driver_count": len(manifest["dxe_specs"]),
+        "raw_files_count": len(manifest["freeform_specs"]),
+        "patched_driver_count": len(patch_keys),
+        "intermediate_dtb_sha256_verified": interm_dtb_checked,
+    }
+
+
 def verify_single_device(cfg: dict, out_root: Path, variant: str) -> dict:
     soc = cfg["soc"]
     device = cfg["device"]
@@ -1905,6 +1988,7 @@ def verify_single_device(cfg: dict, out_root: Path, variant: str) -> dict:
     fd_sha = sha256_bytes(fd_bytes)
     assert fd_sha == img_res["fd_sha256"], f"{fd_name} does not match {img_name} FD payload"
     noavb_vbh_res = verify_noavb_vbh(img_path, cfg, fd_bytes)
+    extract_profile_res = verify_declarative_extract_profile(cfg, product_out)
 
     vcfg = cfg["verify"]
     report = {
@@ -1920,6 +2004,7 @@ def verify_single_device(cfg: dict, out_root: Path, variant: str) -> dict:
             "sha256": fd_sha,
         },
         "no_avb_vbh": noavb_vbh_res,
+        "firmware_extract_profile": extract_profile_res,
     }
     if vcfg.get("check_sec_finder_unit", False):
         report["sec_finder_unit"] = verify_tb522_sec_protocol_finder()

@@ -116,7 +116,7 @@ tar -xzf <rom.tgz> -C extracted_rom_min --strip-components=2 --wildcards --occur
 - 镜像与 BootShim：`bootshim.uefi_base` / `uefi_size`、`bootimg.header_version`（v3 或 v4）、`pagesize`、`output_image_name`、`intermediate_fd_name` 与 `intermediate_dtb`。
 - 厂商能力配置：`oem_profile`（`library`、各布尔开关、`fastboot_hotkey`、`boot_hw_wdog_guard`）。
 - 自动化校验断言：`verify` 下的 `expected_resolution`、`smbios_tokens`、`abl_product`、`banner_model`、`omitted_dxe_guids`、`required_dxe_guids`、`required_raw_files`、`apriori_order`、`dxe_binary_patches`（逐项校验所有补丁偏移与期望十六进制字节）、`memory_map_checks`、`sec_finder_token`、`dload_cookie_addr` 与 `check_bds_linuxloader_only`。
-- 单一固件基线与本地提取缓存配置：在 `firmware_extract` 中锁定唯一原厂固件基线版本 `baseline_version`、`expected_raw_files_count` 与所有补丁后驱动的精确哈希 `patched_dxe_sha256`（及可选的原厂输入镜像 SHA-256）。提取脚本（参考 `scripts/extract_dada_dxe.py`）严格按配置文件固定偏移打补丁并执行补丁后哈希强校验，不做跨版本启发式偏移探测；提取产物默认写入本地未追踪的 `extracted/<soc>/<device>/` 目录，可配合 `--skip-if-cached` 作为加速编译中间件由 `scripts/build.sh` 自动叠加至编译工作区。
+- 单一固件基线与本地提取缓存配置：在 `firmware_extract` 中锁定唯一原厂固件基线版本 `baseline_version`、`uefi_elf_sha256`、`android_dtb_sha256`（以及可选的 `vendor_boot_sha256`、`android_dtb_model`、`seed_asset`）、`expected_raw_files_count`、平台共享表 `config/devices/qcom_dxe_guids.json` 之外的新增厂商驱动 GUID 映射 `dxe_guids`，以及所有补丁后驱动的精确哈希 `patched_dxe_sha256`。统一提取脚本 `scripts/extract_dxe.py --device <soc>/<vendor>-<codename>` 会自动读取该机型的 `DXE.dsc.inc` 与 `DXE.inc` 清单，严格按固定偏移打补丁并执行 `.reloc` 与补丁后哈希强校验（不做跨版本启发式偏移探测，无需为新机型另写提取脚本）；提取产物默认写入本地未追踪的 `extracted/<soc>/<device>/` 目录，可配合 `--skip-if-cached` 作为编译中间件由 `scripts/build.sh` 自动叠加至编译工作区，亦可附加 `--export-seed <out.tar.xz>` 导出仅含未打补丁 `uefi.elf` 与 `stock_dtb.dtb` 的最小种子归档。
 
 ## 7. NO_AVB 分区表重命名布局与 `android_ota` 零配置适配
 

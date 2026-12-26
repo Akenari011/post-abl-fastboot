@@ -48,9 +48,15 @@
   },
   "firmware_extract": {
     "baseline_version": "OS4.0.8.0.XHPCNXM",
+    "seed_asset": "sm8750-xiaomi-warsaw.tar.xz",
     "uefi_elf_sha256": "ad0e5c850836e5d3abb3deca84a864622804b6edfabc9792ce36122009838f73",
     "vendor_boot_sha256": "4c84bf5213b98727ff5e012506c90be10e53ebace370cc213bd80f7f8beddd60",
+    "android_dtb_model": null,
+    "android_dtb_sha256": "11e88f2c7b28e0f3964664f4bf43afed7df3d982c14231cb6e699cf6e4478111",
     "expected_raw_files_count": 88,
+    "dxe_guids": {
+      "EXFG": "0a6063f5-8fea-4c48-9143-911c2a8e7eb6"
+    },
     "patched_dxe_sha256": {
       "SPMIDxe": "4a75a540517555a489a5a1114c20d7a93a53f81abbe9d320ed778ef046778589",
       "QcomWDogDxe": "309e768f4515b18c4221530f98c347812a9e14e5220670f8abe6ff5046e99929",

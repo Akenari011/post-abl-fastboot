@@ -24,9 +24,8 @@
 
 本仓库已全面移除所有特定机型的闭源 DXE 二进制与原厂固件提取物，不再接受任何沿用旧方式直接提交闭源二进制文件的设备适配 PR。所有新机型适配均必须采用**锁定单一原厂固件基线、由自动化脚本从用户本地同名版本固件中严格按声明式偏移提取并打补丁**的架构。
 
-- **强制要求（纯源码 + 提取脚本 + 设备配置 + 对应固件版本）**：提交新机型适配 PR 时，**必须**同时提供以下纯文本/源码与开源占位资产，且**严禁**提交任何闭源二进制文件：
-  - **自动化提取脚本**：`scripts/extract_<device>_dxe.py`（参考 `scripts/extract_dada_dxe.py`、`scripts/extract_tb522_dxe.py`），严格按配置文件固定偏移提取并修补目标驱动；
-  - **声明式设备配置与锁定固件版本**：`config/devices/<soc>/<device>.json`，在 `firmware_extract` 中明确锁定唯一原厂固件基线版本 `baseline_version`、`expected_raw_files_count`、所有补丁后 `.efi` 的精确哈希 `patched_dxe_sha256`（及可选的原厂输入镜像 SHA-256），并在 `verify.dxe_binary_patches` 中声明固定补丁偏移与期望字节；
+- **强制要求（纯源码 + 声明式设备配置 + 对应固件版本，无需新增提取脚本）**：仓库已提供零机型硬编码的统一提取器 `scripts/extract_dxe.py`（自动按设备 JSON、`config/devices/qcom_dxe_guids.json` 与设备 `DXE.dsc.inc` / `DXE.inc` 清单驱动）。提交新机型适配 PR 时，**必须**同时提供以下纯文本/源码与开源占位资产，且**严禁**提交任何闭源二进制文件或新增单机型提取脚本：
+  - **声明式设备配置与锁定固件版本**：`config/devices/<soc>/<device>.json`，在 `firmware_extract` 中明确锁定唯一原厂固件基线版本 `baseline_version`、`uefi_elf_sha256`、`android_dtb_sha256`（及可选的 `vendor_boot_sha256`、`android_dtb_model`、`seed_asset`）、`expected_raw_files_count`、平台公共表之外的新增厂商驱动 GUID 映射 `dxe_guids` 以及所有补丁后 `.efi` 的精确哈希 `patched_dxe_sha256`，并在 `verify.dxe_binary_patches` 中声明固定补丁偏移与期望字节；
   - **纯文本设备覆盖层与开源占位桩**：
     - `PlatformMemoryMapLib`、`PlatformConfigurationMapLib`、`PcdsFixedAtBuild.dsc.inc`、`Defines.dsc.inc`、`DXE.dsc.inc`、`DXE.inc`、`APRIORI.inc`（与所锁定的单一基线 `uefi.elf` 1:1 严格对齐）；
     - **字体驱动（`FontDxe`）**：若目标机型原厂 `uefi.elf` 未打包 `FontDxe`（如小米 SM8750 系列），必须统一引用仓库内置开源实现 `AndromedaPkg/Driver/FontDxe/FontDxe.inf`，**严禁**从其他机型复制闭源 `FontDxe.efi`；
@@ -39,7 +38,7 @@
   3. **维护者审核要求**：项目维护者在评审新机型适配或日常维护 PR 时，**不要求**贡献者实现跨原厂固件版本的提取兼容，且**应当拒绝**未经逐版本逆向核实与真机验证的启发式跨版本动态补丁逻辑。若后续确需升级某机型的锁定基线版本，必须通过专门的基线迁移 PR 重新逆向核验全部偏移、`.reloc` 表、补丁后 SHA-256、`DXE.inc` 及实机运行状态。
 - **本地未追踪编译加速中间件（`extracted/<soc>/<device>/`）**：
   - 提取脚本可将解包并修补后的 `.efi`、`.depex`、`RawFiles` 与 `DeviceTreeBlob` 保留在本地 `extracted/<soc>/<device>/` 目录（含 `.extract_stamp.json` 校验戳，配合 `--skip-if-cached` 跳过重复提取，并由 `scripts/build.sh` 在编译同步阶段自动叠加至 `$WORK_DIR`）。该目录仅作为本地加速编译中间件，已在 `.gitignore` 中忽略，**严禁**纳入 Git 追踪或提交。
-- **拒绝旧式闭源提交**：任何包含特定机型 `Binaries/`、`DeviceTreeBlob/Android/`、闭源 `DSDT.aml`、`partition_table/*.bin` 或其他原厂提取二进制的 PR 将被直接退回，请改按上述“提取脚本 + 设备配置 + 对应固件版本”方式重新提交。
+- **拒绝旧式闭源提交**：任何包含特定机型 `Binaries/`、`DeviceTreeBlob/Android/`、闭源 `DSDT.aml`、`partition_table/*.bin` 或其他原厂提取二进制的 PR 将被直接退回，请改按上述“声明式设备配置 + `src_overlay` 设备覆盖层 + 对应固件版本（由 `scripts/extract_dxe.py` 统一提取校验）”方式重新提交。
 
 ### 2.2 严禁提交的内容
 
@@ -90,5 +89,5 @@
 - [ ] 原创代码文件头未误用宽松开源 SPDX 标识符；
 - [ ] 未包含任何特定机型的闭源二进制与原厂提取物（`Binaries/`、`.efi`、`.depex`、面板配置、`logo*.bmp`、`android-*.dtb`、闭源 `DSDT.aml`、`partition_table/*.bin`）、个人设备序列号、原厂读回转储、`extracted/` 本地缓存中间件、跨机型借用的闭源替代组件、专有商业字体位图或不兼容许可证代码；
 - [ ] 若引入新的宽松开源代码，已保留原版权头并更新 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；
-- [ ] 若为新机型适配，已提供提取脚本（`scripts/extract_<device>_dxe.py`）、声明式设备配置（`config/devices/<soc>/<device>.json`，含锁定的单一原厂固件基线版本与补丁后驱动 SHA-256），并在 `docs/adaptation/` 及 PR 描述中写明对应原厂固件版本与实机验证状态（启动 PABL-FB / Android 引导 / Fastboot / 电量与充电检查 / OTA 兼容性）；
+- [ ] 若为新机型适配，已在声明式设备配置（`config/devices/<soc>/<device>.json`）中锁定单一原厂固件基线版本、输入/DTB 哈希、新增驱动 `dxe_guids`（如有）与补丁后驱动 SHA-256，确认可通过统一脚本 `scripts/extract_dxe.py --device <soc>/<device>` 完成提取校验，并在 `docs/adaptation/` 及 PR 描述中写明对应原厂固件版本与实机验证状态（启动 PABL-FB / Android 引导 / Fastboot / 电量与充电检查 / OTA 兼容性）；
 - [ ] 已运行 `scripts/verify_rebuilt_images.py`（及/或 `android_ota/build_module.sh`）并全部通过。

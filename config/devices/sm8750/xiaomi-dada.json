@@ -49,9 +49,15 @@
   },
   "firmware_extract": {
     "baseline_version": "OS4.0.5.0.XOCCNXM",
+    "seed_asset": "sm8750-xiaomi-dada.tar.xz",
     "uefi_elf_sha256": "565152a6b6d904d2ef2bf802ad545c42b7fb0c68e6217df4dd000c6cd88943bb",
     "vendor_boot_sha256": "a99d322d8d4bcbe69dd8296644d1c515a4e8672f10a5ba3fd8d9769b6d6b3d1b",
+    "android_dtb_model": null,
+    "android_dtb_sha256": "7f5ad39d83b5c2c0a23106644b07c109fdeb5bc54c5c021af18f06c2bfefe68c",
     "expected_raw_files_count": 88,
+    "dxe_guids": {
+      "EXFG": "0a6063f5-8fea-4c48-9143-911c2a8e7eb6"
+    },
     "patched_dxe_sha256": {
       "SPMIDxe": "4a75a540517555a489a5a1114c20d7a93a53f81abbe9d320ed778ef046778589",
       "QcomWDogDxe": "309e768f4515b18c4221530f98c347812a9e14e5220670f8abe6ff5046e99929",

@@ -171,7 +171,7 @@ fastboot flash pabl_fb path/to/pablfb/firmware.img # 自动检测活动插槽，
 ```bash
 bash scripts/setup_wsl_env.sh
 bash scripts/build.sh --list-devices
-python3 scripts/extract_tb522_dxe.py --firmware <path_to_tb522_firmware> --skip-if-cached
+python3 scripts/extract_dxe.py --device sm8750/lenovo-tb522 --firmware <path_to_tb522_firmware> --skip-if-cached
 bash scripts/build.sh --device sm8750/lenovo-tb522 --clean
 python3 scripts/verify_rebuilt_images.py --device-spec sm8750/lenovo-tb522
 ```

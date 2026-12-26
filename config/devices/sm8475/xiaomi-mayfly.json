@@ -44,11 +44,13 @@
   },
   "firmware_extract": {
     "baseline_version": "FACTORY-MAYFLY-22.06.22_12.0",
+    "seed_asset": "sm8475-xiaomi-mayfly.tar.xz",
     "uefi_elf_sha256": "1e53064a33b9e727f4f7aa87f672be192c6ed9be6d31fed1badd05b3d78925af",
     "vendor_boot_sha256": "a9f82def383959a25b178134eb242186ef994196ac2d5cd4677e25f22fd0ed81",
     "android_dtb_model": "Qualcomm Technologies, Inc. Cape SoC",
     "android_dtb_sha256": "f43e5e27b005f76f7b08623bc0c5ab936795f5322d328ecd3546c152dfd08f0b",
     "expected_raw_files_count": 50,
+    "dxe_guids": {},
     "patched_dxe_sha256": {
       "ClockDxe": "6c78405ea37a036af391f82531140ae325cf95a885f0bfe09f8eaaa6ed5fd8c5",
       "SPMIDxe": "b1771a2383457eb2cb15233cc8e75f69de47058a78de85f56a3c4af8f8f9ae7a",

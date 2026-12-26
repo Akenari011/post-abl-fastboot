@@ -26,6 +26,8 @@
 /src_overlay/Platforms/PakalaPkg/Device/xiaomi-dada/DeviceTreeBlob/Android/android-dada.dtb
 /src_overlay/Platforms/PakalaPkg/Device/xiaomi-haotian/Binaries/
 /src_overlay/Platforms/PakalaPkg/Device/xiaomi-haotian/DeviceTreeBlob/Android/android-haotian.dtb
+/src_overlay/Platforms/PakalaPkg/Device/xiaomi-warsaw/Binaries/
+/src_overlay/Platforms/PakalaPkg/Device/xiaomi-warsaw/DeviceTreeBlob/Android/android-warsaw.dtb
 /src_overlay/Platforms/WaipioPkg/Device/xiaomi-mayfly/Binaries/
 /src_overlay/Platforms/WaipioPkg/Device/xiaomi-mayfly/DeviceTreeBlob/Android/android-mayfly.dtb
 

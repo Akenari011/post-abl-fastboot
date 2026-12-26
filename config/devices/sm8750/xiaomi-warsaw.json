@@ -46,6 +46,22 @@
     "fastboot_hotkey": "vol_up_down",
     "boot_hw_wdog_guard": true
   },
+  "firmware_extract": {
+    "baseline_version": "OS4.0.8.0.XHPCNXM",
+    "uefi_elf_sha256": "ad0e5c850836e5d3abb3deca84a864622804b6edfabc9792ce36122009838f73",
+    "vendor_boot_sha256": "4c84bf5213b98727ff5e012506c90be10e53ebace370cc213bd80f7f8beddd60",
+    "expected_raw_files_count": 88,
+    "patched_dxe_sha256": {
+      "SPMIDxe": "4a75a540517555a489a5a1114c20d7a93a53f81abbe9d320ed778ef046778589",
+      "QcomWDogDxe": "309e768f4515b18c4221530f98c347812a9e14e5220670f8abe6ff5046e99929",
+      "ClockDxe": "761fe9475a68abf2f0bcef56e0e9742f1c63d5f3496229ac41841849b0f1d126",
+      "UFSDxe": "6e3a19357ab0a0a47b7c92c55e99ed0b6f7995b330b2c7b196fa594767e93e38",
+      "UsbConfigDxe": "a7b7ba4cdcc44ca9ec9dea5004c62459a773a2be0436409c3dfdc8b2a9afbbd4",
+      "EXFG": "ac5357a97c89f88ce31acd25322b45b41751590058aea3cd739904179f528d4f",
+      "PmicDxe": "956cad874917db1941c642213eabaa8cb29f38662a14d3e78a420a6aca7a2aae",
+      "QcomChargerDxeLA": "ee30c854eafd0648459f51c4cf9af293c809d8937fdaf7ef8a7b2f11449dd40f"
+    }
+  },
   "verify": {
     "expected_resolution": [
       1280,

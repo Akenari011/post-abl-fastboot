@@ -136,7 +136,7 @@
   },
   "STR_FB_BANNER_FMT": {
     "en": "Post-ABL Fastboot (PABL-FB) for %a by PABL-FB Contributors",
-    "zh": "Post-ABL Fastboot (PABL-FB) 适配 %a | PABL-FB 贡献者"
+    "zh": "Post-ABL Fastboot (PABL-FB) for %a by PABL-FB Contributors"
   },
   "STR_FB_KEY_HINT": {
     "en": "\nVolume up/down to browse menu, Power to select\n\n",

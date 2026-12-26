@@ -33,6 +33,7 @@
 │   ├── verify_rebuilt_images.py  # 按设备配置驱动的多维度校验脚本（Core + OEM 能力矩阵 + 硬件补丁）
 │   ├── verify_oem_rot.py         # 在线/离线校验 OEM RoT、FRS devinfo 状态与 KMKD 密钥链
 │   ├── extract_logfs.py          # 从导出的 logfs 镜像提取启动与内核崩溃日志
+│   ├── extract_dada_dxe.py       # 从本地 Xiaomi 15 (dada) 原厂线刷包提取 DXE 与声明式特征补丁工具
 │   ├── unpack_and_extract.py     # 参考/固件解包与 DXE 提取工具
 │   └── sahara_900e_dump.py       # 900E Sahara 内存转储脚本
 └── README.md

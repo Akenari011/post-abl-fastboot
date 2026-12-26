@@ -150,6 +150,12 @@ Redmi K90 Ultra（`warsaw` / `OS4.0.8.0.XHPCNXM`）实机运行记录：
 
 ## 构建与校验命令
 
+如需从本地原厂线刷包（例如 `OS3.0.2.0.WOCCNXM` 或 `OS4.0.5.0.XOCCNXM`）按声明式指令特征提取并自动修补 `xiaomi-dada` 所需 DXE、`RawFiles`、最小开源 `ACPI/DSDT.aml` 占位表及设备树产物，可运行：
+
+```powershell
+python scripts\extract_dada_dxe.py --firmware-dir <path_to_dada_fastboot_rom> --out-dir extracted_dada --compare-overlay
+```
+
 ```bash
 # Xiaomi 15 Pro (haotian)
 bash scripts/build.sh --device sm8750/xiaomi-haotian

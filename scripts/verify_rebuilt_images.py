@@ -340,6 +340,9 @@ def resolve_device_dirs(cfg: dict) -> tuple[Path, Path]:
         ext_dir = ROOT / ext_name
         if ext_dir.exists():
             return overlay_dir, ext_dir
+    cached_ext_dir = ROOT / "extracted" / cfg["soc"] / cfg["device"]
+    if not (overlay_dir / "Binaries").is_dir() and (cached_ext_dir / "Binaries").is_dir():
+        return overlay_dir, cached_ext_dir
     return overlay_dir, overlay_dir
 
 
@@ -1200,6 +1203,7 @@ def inspect_target_image(img_path: Path, cfg: dict) -> dict:
         "LinuxLoader",
         "SmBiosTableDxe",
         "AcpiTables",
+        "FontDxe",
     ]
     missing_mu = [name for name in required_mu if name not in inner_uis]
     assert not missing_mu, f"{img_path.name}: missing Mu modules {missing_mu}"
@@ -1224,6 +1228,10 @@ def inspect_target_image(img_path: Path, cfg: dict) -> dict:
         return sec["data"]
 
     fb_pe = get_pe("SimpleFbDxe")
+    font_pe = get_pe("FontDxe")
+    for scale in range(2, 9):
+        font_tag = f"sysfont{scale}x".encode("utf-16le")
+        assert font_tag in font_pe, f"{img_path.name}: FontDxe missing HII scaled font {f'sysfont{scale}x'!r}"
     ram_pe = get_pe("RamPartitionDxe")
     smbios_pe = get_pe("SmBiosTableDxe")
     ll_pe = get_pe("LinuxLoader")

@@ -333,6 +333,23 @@ else
     fi
 fi
 
+# Overlay untracked local extracted DXE middleware cache (if present) without dirtying src_overlay/.
+LOCAL_EXTRACTED_DIR="${REPO_WIN}/extracted/${BUILD_SOC}/${TARGET_DEVICE}"
+if [ -d "${LOCAL_EXTRACTED_DIR}" ]; then
+    echo "      Overlaying cached local extracted middleware from extracted/${BUILD_SOC}/${TARGET_DEVICE}..."
+    mkdir -p "Platforms/${CFG_PACKAGE}/Device/${TARGET_DEVICE}"
+    if command -v rsync >/dev/null 2>&1; then
+        rsync -a \
+            --exclude='.extract_stamp.json' \
+            --exclude='extraction_report.json' \
+            "${LOCAL_EXTRACTED_DIR}/." "Platforms/${CFG_PACKAGE}/Device/${TARGET_DEVICE}/"
+    else
+        cp -a "${LOCAL_EXTRACTED_DIR}/." "Platforms/${CFG_PACKAGE}/Device/${TARGET_DEVICE}/"
+        rm -f "Platforms/${CFG_PACKAGE}/Device/${TARGET_DEVICE}/.extract_stamp.json" \
+              "Platforms/${CFG_PACKAGE}/Device/${TARGET_DEVICE}/extraction_report.json"
+    fi
+fi
+
 # Install build-time generated headers directly into the WSL2 workspace so they never dirty src_overlay/.
 PREINIT_HDR_DST="${MU_DIR}/Platforms/QcomModulePkg/Library/BootLib/NoAvbPreInitBlob.h"
 if [ ! -f "${PREINIT_HDR_DST}" ] || ! cmp -s "${PREINIT_HDR_TMP}" "${PREINIT_HDR_DST}"; then

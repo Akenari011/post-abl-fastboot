@@ -15,7 +15,7 @@
 ├── docs/                 # 分类技术文档
 ├── src_overlay/          # 覆盖至 mu_aloha_platforms 的平台配置、源码修改、补丁与设备 DXE
 │   ├── Platforms/
-│   │   ├── AndromedaPkg/ # FB 3x 字体、SimpleFbDxe D-Cache flush、BDS 直通 LinuxLoade
+│   │   ├── AndromedaPkg/ # FB 3x 字体、开源 HII FontDxe、SimpleFbDxe D-Cache flush、BDS 直通 LinuxLoader
 │   │   ├── PakalaPkg/    # SM8750 平台包与 Device/<vendor>-<model>/ 设备目录
 │   │   └── QcomModulePkg/# Core（LinuxLoader / Fastboot UI / TrailingBoot）与 OemPlatformLib
 │   ├── Silicon/QC/Sm8750/
@@ -33,7 +33,7 @@
 │   ├── verify_rebuilt_images.py  # 按设备配置驱动的多维度校验脚本（Core + OEM 能力矩阵 + 硬件补丁）
 │   ├── verify_oem_rot.py         # 在线/离线校验 OEM RoT、FRS devinfo 状态与 KMKD 密钥链
 │   ├── extract_logfs.py          # 从导出的 logfs 镜像提取启动与内核崩溃日志
-│   ├── extract_dada_dxe.py       # 从本地 Xiaomi 15 (dada) 原厂线刷包提取 DXE 与声明式特征补丁工具
+│   ├── extract_dada_dxe.py       # 按锁定单一固件基线配置严格提取修补 Xiaomi 15 (dada) DXE 并维护本地提取缓存中间件
 │   ├── unpack_and_extract.py     # 参考/固件解包与 DXE 提取工具
 │   └── sahara_900e_dump.py       # 900E Sahara 内存转储脚本
 └── README.md
@@ -102,6 +102,7 @@ python scripts/package_release.py --device-spec sm8750/lenovo-tb522 --generate-u
 - `src_overlay/Platforms/QcomModulePkg/`：先以 `$WORK_DIR/clo_abl_edk2/QcomModulePkg/` 为 CLO 基线并恢复 `$WORK_DIR/mu_libufdt`，再用 `src_overlay/Platforms/QcomModulePkg/` 覆盖。
 - `src_overlay/Silicon/QC/Sm8750/`：`--clean` 时按设备 JSON 的 `silicon_seed_from`（如 `Silicon/QC/Sm8850/QcomPkg`）播种后再覆盖。
 - `src_overlay/patches/` 例外：已加入 `.gitignore` 并在同步时被 `--exclude=patches` 排除；`scripts/build.sh` 步骤 `[2/6]` 默认跳过导出（`EXPORT_PATCH=0`），仅在手动指定 `EXPORT_PATCH=1` 时对比 `$WORK_DIR/clo_abl_edk2/QcomModulePkg` 与 `$WORK_DIR/mu_aloha_platforms/Platforms/QcomModulePkg` 反向导出至 `src_overlay/patches/qcom_fastboot_esp_menu.patch`。
+- `extracted/<soc>/<device>/` 本地未追踪提取缓存（可选）：已加入 `.gitignore`。当通过提取脚本（如 `scripts/extract_dada_dxe.py --skip-if-cached`）从锁定的原厂基线固件包生成本地 DXE 与设备树缓存中间件后，`scripts/build.sh` 步骤 `[1/6]` 会在同步 `src_overlay/` 之后自动将其叠加至 `$WORK_DIR/mu_aloha_platforms/Platforms/<Pkg>/Device/<device>/`（排除 `.extract_stamp.json` 等元数据），从而跳过重复提取以加速编译。
 
 以下中间源码在编译期由 `scripts/build.sh` 自动生成，请勿手改。除 `PablI18nIds.h` / `PablI18nData.h` 外，其余均直接写入 `$WORK_DIR` 且不回写 `src_overlay/`（已在 `.gitignore` 中忽略）：
 
@@ -113,7 +114,7 @@ python scripts/package_release.py --device-spec sm8750/lenovo-tb522 --generate-u
 | `[0.7/6]` | `src_overlay/Platforms/QcomModulePkg/Resources/pabl_i18n.json` + `scripts/gen_pabl_i18n.py` | `src_overlay/Platforms/QcomModulePkg/Include/Library/PablI18nIds.h` 与 `Library/PablI18nLib/PablI18nData.h`（随 `src_overlay/` 同步入 `$WORK_DIR`） |
 | `[0.75/6]` | 设备 JSON（可选 `no_avb_vbh`）+ `scripts/gen_noavb_vbh_header.py` | `NoAvbStockVbh.h.tmp` -> `$WORK_DIR/mu_aloha_platforms/Platforms/QcomModulePkg/Library/avb/NoAvbStockVbh.h` |
 | `[0.8/6]` | `Resources/fastboot_help.json` + `FastbootCmds.c` / `OemPlatformLib*.c` + `oem_profile` + `scripts/gen_fastboot_oem_help.py` | `FastbootOemHelpGen.h.tmp`（含 `CmdOemHelp()` 与机型裁剪帮助表）-> `$WORK_DIR/mu_aloha_platforms/Platforms/QcomModulePkg/Library/FastbootLib/FastbootOemHelpGen.h` |
-| `[1/6]` | — | 同步 `src_overlay/` 并将上述临时头文件写入 `$WORK_DIR` |
+| `[1/6]` | — | 同步 `src_overlay/`（及可选的本地 `extracted/<soc>/<device>/` 提取缓存）并将上述临时头文件写入 `$WORK_DIR` |
 | `[2/6]` | — | 可选导出 `qcom_fastboot_esp_menu.patch`（默认跳过，`EXPORT_PATCH=1` 启用） |
 | `[3/6]`~`[6/6]` | — | 子模块 / BaseTools / BootShim / Stuart 编译并打包 BootImg v4 镜像回写 `output/target/product/<soc>/<device>/<variant>/{images,intermediates}/` |
 | `[7/7]` | — | 检测到 NDK 时自动构建 `android_ota` 模块至 `output/target/common/pabl_ota_bridge.zip`（可用 `BUILD_MODULE=0` 跳过） |

@@ -49,6 +49,8 @@
   },
   "firmware_extract": {
     "baseline_version": "OS4.0.5.0.XOCCNXM",
+    "uefi_elf_sha256": "565152a6b6d904d2ef2bf802ad545c42b7fb0c68e6217df4dd000c6cd88943bb",
+    "vendor_boot_sha256": "a99d322d8d4bcbe69dd8296644d1c515a4e8672f10a5ba3fd8d9769b6d6b3d1b",
     "expected_raw_files_count": 88,
     "patched_dxe_sha256": {
       "SPMIDxe": "4a75a540517555a489a5a1114c20d7a93a53f81abbe9d320ed778ef046778589",

@@ -342,6 +342,8 @@ if [ -d "${LOCAL_EXTRACTED_DIR}" ]; then
         rsync -a \
             --exclude='.extract_stamp.json' \
             --exclude='extraction_report.json' \
+            --exclude='*.inc' \
+            --exclude='Library' \
             "${LOCAL_EXTRACTED_DIR}/." "Platforms/${CFG_PACKAGE}/Device/${TARGET_DEVICE}/"
     else
         cp -a "${LOCAL_EXTRACTED_DIR}/." "Platforms/${CFG_PACKAGE}/Device/${TARGET_DEVICE}/"

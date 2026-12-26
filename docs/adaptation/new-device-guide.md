@@ -20,6 +20,26 @@
 
 仓库提供 `scripts/unpack_and_extract.py` 作为 `parse_fvs()` 与 `parse_fdt_nodes()` 的参考实现，可从 `uefi.elf` 解包全部 outer/inner FV 中的 FFS 模块、PE32 驱动、DEPEX、RawFiles 与 `xbl_config.elf` 设备树参数。
 
+针对体积往往超过 10 GiB 的 `.tgz` / `.tar.gz` 压缩线刷包（如小米 Fastboot 线刷包），无需将整个压缩档或 `super.img` 解压落盘，可直接使用 `scripts/firmware_archive.py` 或原生 `tar -xzf` 流式按需提取并提前终止解压：
+
+```powershell
+# 跨平台通用工具：仅提取 DXE 构建所需的 uefi.elf 与 vendor_boot.img（命中后立即停止，耗时不足 1 秒）
+python scripts\firmware_archive.py --archive <rom.tgz> --out-dir extracted_rom_min --preset dxe
+
+# 新机型移植阶段：一次性提取全部轻量适配镜像与分区表 XML（全程跳过 super.img，零整包落盘）
+python scripts\firmware_archive.py --archive <rom.tgz> --out-dir extracted_rom_port --preset adaptation
+
+# 等价原生命令（Windows PowerShell / System32 bsdtar，-q 在匹配齐目标后立即终止读取）：
+New-Item -ItemType Directory -Force extracted_rom_min | Out-Null
+tar -xzf <rom.tgz> -C extracted_rom_min --strip-components=2 -q "*/images/uefi.elf" "*/images/vendor_boot.img"
+```
+
+```bash
+# 等价原生命令（Linux / WSL2 GNU tar，--occurrence=1 在匹配齐目标后立即终止读取）：
+mkdir -p extracted_rom_min
+tar -xzf <rom.tgz> -C extracted_rom_min --strip-components=2 --wildcards --occurrence=1 '*/images/uefi.elf' '*/images/vendor_boot.img'
+```
+
 ## 2. 内存映射与 `PlatformMemoryMapLib` / `PlatformConfigurationMapLib` 对齐
 
 在 `src_overlay/Platforms/<Pkg>/Device/<vendor>-<device>/Library/` 下创建或适配两个基础库：

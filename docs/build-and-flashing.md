@@ -33,7 +33,8 @@
 │   ├── verify_rebuilt_images.py  # 按设备配置驱动的多维度校验脚本（Core + OEM 能力矩阵 + 硬件补丁）
 │   ├── verify_oem_rot.py         # 在线/离线校验 OEM RoT、FRS devinfo 状态与 KMKD 密钥链
 │   ├── extract_logfs.py          # 从导出的 logfs 镜像提取启动与内核崩溃日志
-│   ├── extract_dada_dxe.py       # 按锁定单一固件基线配置严格提取修补 Xiaomi 15 (dada) DXE 并维护本地提取缓存中间件
+│   ├── firmware_archive.py       # 从 .tgz/.tar.*/.zip 固件包按需快速提取轻量镜像（跳过 super.img 与整包解压）
+│   ├── extract_dada_dxe.py       # 按锁定单一固件基线配置直接从 .tgz 或目录提取修补 Xiaomi 15 (dada) DXE 并维护本地缓存中间件
 │   ├── unpack_and_extract.py     # 参考/固件解包与 DXE 提取工具
 │   └── sahara_900e_dump.py       # 900E Sahara 内存转储脚本
 └── README.md

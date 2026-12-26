@@ -29,6 +29,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import device_config  # noqa: E402
+import firmware_archive  # noqa: E402
 
 FTYPES = {
     0x01: "RAW",
@@ -412,17 +413,16 @@ def synthesize_minimal_acpi_dsdt() -> bytes:
     return bytes(raw)
 
 
-def extract_vendor_boot_first_dtb(vb_path: Path) -> bytes:
-    vb = vb_path.read_bytes()
+def extract_vendor_boot_first_dtb(vb: bytes, source_label: str = "vendor_boot.img") -> bytes:
     if vb[:8] != b"VNDRBOOT":
-        raise RuntimeError(f"{vb_path}: invalid VNDRBOOT magic {vb[:8]!r}")
+        raise RuntimeError(f"{source_label}: invalid VNDRBOOT magic {vb[:8]!r}")
     _, page_sz, _, _, vram_sz = struct.unpack_from("<5I", vb, 8)
     hdr_sz, dtb_sz = struct.unpack_from("<II", vb, 28 + 2048 + 20)
     dtb_off = align_up(hdr_sz, page_sz) + align_up(vram_sz, page_sz)
     dtb_blob = vb[dtb_off : dtb_off + dtb_sz]
     magic, ts0 = struct.unpack_from(">II", dtb_blob, 0)
     if magic != 0xD00DFEED or ts0 == 0 or ts0 > len(dtb_blob):
-        raise RuntimeError(f"{vb_path}: invalid first DTB header")
+        raise RuntimeError(f"{source_label}: invalid first DTB header")
     return dtb_blob[:ts0]
 
 
@@ -473,26 +473,19 @@ def is_cache_valid(out_dir: Path, cfg: dict) -> bool:
     return True
 
 
-def resolve_images_dir(firmware_dir: Path) -> Path:
-    if (firmware_dir / "uefi.elf").is_file():
-        return firmware_dir
-    if (firmware_dir / "images" / "uefi.elf").is_file():
-        return firmware_dir / "images"
-    raise FileNotFoundError(
-        f"Could not find uefi.elf under {firmware_dir} or {firmware_dir / 'images'}"
-    )
-
-
 def extract_dada_bundle(
-    firmware_dir: Path | None,
+    firmware_source: Path | None,
     out_dir: Path,
     device_spec: str = "sm8750/xiaomi-dada",
     skip_if_cached: bool = False,
+    emit_inc: bool = False,
 ) -> dict:
     cfg = device_config.load_device_spec(device_spec)
     vcfg = cfg["verify"]
     ext_cfg = cfg.get("firmware_extract") or {}
     baseline_version = str(ext_cfg.get("baseline_version") or "LOCKED_BASELINE")
+    expected_uefi_sha256 = ext_cfg.get("uefi_elf_sha256")
+    expected_vb_sha256 = ext_cfg.get("vendor_boot_sha256")
     expected_raw_count = ext_cfg.get("expected_raw_files_count")
     patched_sha_map: dict[str, str] = dict(ext_cfg.get("patched_dxe_sha256") or {})
     patch_table: dict[str, list[list[str]]] = dict(vcfg.get("dxe_binary_patches") or {})
@@ -507,16 +500,35 @@ def extract_dada_bundle(
             "out_dir": str(out_dir),
         }
 
-    if firmware_dir is None:
+    if firmware_source is None:
         raise FileNotFoundError(
-            f"No valid cached middleware in {out_dir}; pass --firmware-dir pointing to "
-            f"stock firmware {baseline_version}."
+            f"No valid cached middleware in {out_dir}; pass --firmware (or --firmware-dir) "
+            f"pointing to stock firmware {baseline_version} (.tgz/.tar.gz/.zip or directory)."
         )
 
-    img_dir = resolve_images_dir(firmware_dir)
-    uefi_path = img_dir / "uefi.elf"
-    vb_path = img_dir / "vendor_boot.img"
-    uefi_raw = uefi_path.read_bytes()
+    blobs = firmware_archive.load_firmware_blobs(
+        firmware_source,
+        required_files=("uefi.elf", "vendor_boot.img"),
+    )
+    uefi_raw = blobs["uefi.elf"]
+    vb_raw = blobs["vendor_boot.img"]
+    uefi_sha = sha256_bytes(uefi_raw)
+    vb_sha = sha256_bytes(vb_raw)
+
+    if expected_uefi_sha256 and uefi_sha != expected_uefi_sha256.lower():
+        raise BaselineMismatchError(
+            f"uefi.elf SHA-256 mismatch against locked baseline {baseline_version} "
+            f"(got {uefi_sha}, expected {expected_uefi_sha256.lower()}). "
+            f"Cross-version heuristic patching is intentionally disabled; "
+            f"please supply unmodified stock firmware {baseline_version}."
+        )
+    if expected_vb_sha256 and vb_sha != expected_vb_sha256.lower():
+        raise BaselineMismatchError(
+            f"vendor_boot.img SHA-256 mismatch against locked baseline {baseline_version} "
+            f"(got {vb_sha}, expected {expected_vb_sha256.lower()}). "
+            f"Please supply unmodified stock firmware {baseline_version}."
+        )
+
     entries = parse_fvs(uefi_raw, "outer")
     by_guid = {e["guid"]: e for e in entries}
 
@@ -546,7 +558,7 @@ def extract_dada_bundle(
         ent = by_guid.get(guid_l)
         if ent is None:
             raise BaselineMismatchError(
-                f"Missing stock DXE {drv_name} ({guid_l}) in {uefi_path}; requires {baseline_version}"
+                f"Missing stock DXE {drv_name} ({guid_l}) in {firmware_source}; requires {baseline_version}"
             )
         pe = next((b for st, b in ent["sections"] if st == 0x10), None)
         depex = next((b for st, b in ent["sections"] if st == 0x13), None)
@@ -608,7 +620,7 @@ def extract_dada_bundle(
     missing_req_raw = [r for r in required_raw_files if r not in extracted_raw_names]
     if "uefiplat.cfg" not in extracted_raw_names or missing_req_raw:
         raise BaselineMismatchError(
-            f"Missing required RawFiles in {uefi_path}: {missing_req_raw} (requires {baseline_version})"
+            f"Missing required RawFiles in {firmware_source}: {missing_req_raw} (requires {baseline_version})"
         )
     if isinstance(expected_raw_count, int) and len(extracted_raw_names) != expected_raw_count:
         raise BaselineMismatchError(
@@ -650,20 +662,23 @@ def extract_dada_bundle(
                 seen_apr_infs.add(OPEN_SOURCE_FONTDXE_INF)
     apr_lines.append("}")
 
-    _record_write(out_dir / "DXE.dsc.inc", ("\n".join(dxe_dsc_lines) + "\n").encode("utf-8"))
-    _record_write(out_dir / "DXE.inc", ("\n".join(dxe_inc_lines) + "\n").encode("utf-8"))
-    _record_write(out_dir / "APRIORI.inc", ("\n".join(apr_lines) + "\n").encode("utf-8"))
+    if emit_inc:
+        _record_write(out_dir / "DXE.dsc.inc", ("\n".join(dxe_dsc_lines) + "\n").encode("utf-8"))
+        _record_write(out_dir / "DXE.inc", ("\n".join(dxe_inc_lines) + "\n").encode("utf-8"))
+        _record_write(out_dir / "APRIORI.inc", ("\n".join(apr_lines) + "\n").encode("utf-8"))
     _record_write(acpi_dir / "DSDT.aml", synthesize_minimal_acpi_dsdt())
-    if vb_path.is_file():
-        _record_write(dtb_android_dir / "android-dada.dtb", extract_vendor_boot_first_dtb(vb_path))
+    _record_write(
+        dtb_android_dir / "android-dada.dtb",
+        extract_vendor_boot_first_dtb(vb_raw, f"{firmware_source}:vendor_boot.img"),
+    )
     _record_write(dtb_linux_dir / "linux-dada.dtb", synthesize_minimal_fdt())
 
     stamp = {
         "device_spec": device_spec,
         "baseline_version": baseline_version,
         "profile_extract_digest": compute_profile_extract_digest(cfg),
-        "uefi_elf_sha256": sha256_bytes(uefi_raw),
-        "vendor_boot_sha256": sha256_bytes(vb_path.read_bytes()) if vb_path.is_file() else None,
+        "uefi_elf_sha256": uefi_sha,
+        "vendor_boot_sha256": vb_sha,
         "stock_dxe_count": len(guid_to_pkg_inf),
         "patched_dxe_count": len(applied_patches),
         "raw_files_count": len(extracted_raw_names),
@@ -688,9 +703,14 @@ def extract_dada_bundle(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--firmware",
         "--firmware-dir",
+        dest="firmware_source",
         default="",
-        help="Path to local stock Fastboot ROM root or its images/ directory (must match locked baseline)",
+        help=(
+            "Path to local stock Fastboot ROM archive (.tgz / .tar.gz / .tar.zst / .tar.xz / .tar / .zip) "
+            "or unpacked ROM / images directory (must match locked baseline)"
+        ),
     )
     parser.add_argument(
         "--device-spec",
@@ -707,6 +727,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Skip extraction if local cached middleware matches the current device profile stamp",
     )
+    parser.add_argument(
+        "--emit-inc",
+        action="store_true",
+        help="Also emit reference DXE.dsc.inc / DXE.inc / APRIORI.inc into --out-dir (tracked in src_overlay by default)",
+    )
     args = parser.parse_args(argv)
 
     cfg = device_config.load_device_spec(args.device_spec)
@@ -715,19 +740,20 @@ def main(argv: list[str] | None = None) -> int:
         if args.out_dir.strip()
         else (ROOT / "extracted" / cfg["soc"] / cfg["device"])
     )
-    fw_dir = Path(args.firmware_dir) if args.firmware_dir.strip() else None
+    fw_src = Path(args.firmware_source) if args.firmware_source.strip() else None
 
     try:
         res = extract_dada_bundle(
-            firmware_dir=fw_dir,
+            firmware_source=fw_src,
             out_dir=out_dir,
             device_spec=args.device_spec,
             skip_if_cached=args.skip_if_cached,
+            emit_inc=args.emit_inc,
         )
     except BaselineMismatchError as exc:
         print(f"[extract_dada_dxe] ERROR (Baseline Mismatch): {exc}", file=sys.stderr)
         return 2
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, ValueError) as exc:
         print(f"[extract_dada_dxe] ERROR: {exc}", file=sys.stderr)
         return 1
 

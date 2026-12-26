@@ -186,6 +186,26 @@ jobs:
           print("Version:", version_name)
           PY
 
+      - name: Check pinned mu_aloha_platforms + key submodules cache
+        id: mu-submods-cache
+        if: steps.meta.outputs.has_targets == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.WORK_DIR }}/mu_aloha_platforms
+          key: mu-aloha-submods-${{ env.MU_ALOHA_COMMIT }}-${{ hashFiles('scripts/init_mu_submodules.sh') }}
+          lookup-only: true
+
+      - name: Provision clean mu_aloha_platforms + shallow key submodules
+        if: steps.meta.outputs.has_targets == 'true' && steps.mu-submods-cache.outputs.cache-hit != 'true'
+        run: bash scripts/init_mu_submodules.sh
+
+      - name: Save clean mu_aloha_platforms + key submodules cache
+        if: steps.meta.outputs.has_targets == 'true' && steps.mu-submods-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.WORK_DIR }}/mu_aloha_platforms
+          key: mu-aloha-submods-${{ env.MU_ALOHA_COMMIT }}-${{ hashFiles('scripts/init_mu_submodules.sh') }}
+
   build:
     name: Build & Verify ${{ matrix.target.spec }}
     needs: [prepare]
@@ -255,6 +275,12 @@ jobs:
           test -f /usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf
           ldconfig -p | grep -q "libfreetype.so.6"
           python3.11 --version
+
+      - name: Restore pinned mu_aloha_platforms + key submodules cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.WORK_DIR }}/mu_aloha_platforms
+          key: mu-aloha-submods-${{ env.MU_ALOHA_COMMIT }}-${{ hashFiles('scripts/init_mu_submodules.sh') }}
 
       - name: Cache CLO ABL EDK2 baseline
         uses: actions/cache@v4

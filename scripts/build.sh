@@ -421,40 +421,15 @@ else
 fi
 
 echo "[3/6] Initializing required submodules..."
-SUBMODS=(
-    "Binaries"
-    "Common/MU_OEM_SAMPLE"
-    "Common/MU"
-    "Features/CONFIG"
-    "Features/DFCI"
-    "MU_BASECORE"
-    "Platforms/OpensslPkg/Library/OpensslLib/openssl"
-    "Platforms/MbedTlsPkg/Library/MbedTlsLib/mbedtls"
-    "Platforms/CranePkg"
-)
-if [ -n "${CFG_EXTRA_SUBMODULES}" ]; then
-    for extra_sm in ${CFG_EXTRA_SUBMODULES}; do
-        SUBMODS+=("${extra_sm}")
-    done
-fi
-NEED_SETUP=0
-for sm in "${SUBMODS[@]}"; do
-    if [ ! -e "${sm}/.git" ]; then
-        NEED_SETUP=1
-        break
-    fi
-done
-
-if [ "${NEED_SETUP}" -eq 1 ]; then
-    if ! python3 "${CFG_PLATFORM_BUILD}" --setup; then
-        echo "stuart --setup returned non-zero; falling back to per-submodule init..."
-        for sm in "${SUBMODS[@]}"; do
-            if [ ! -e "${sm}/.git" ]; then
-                git submodule update --init --depth 1 "${sm}" || git submodule update --init "${sm}"
-            fi
-        done
-        git submodule update --init --recursive --depth 1 MU_BASECORE Common/MU Common/MU_OEM_SAMPLE Features/CONFIG Features/DFCI || \
-            git submodule update --init --recursive MU_BASECORE Common/MU Common/MU_OEM_SAMPLE Features/CONFIG Features/DFCI
+if [ "${USE_STUART_SETUP:-0}" = "1" ]; then
+    python3 "${CFG_PLATFORM_BUILD}" --setup
+else
+    if [ -n "${CFG_EXTRA_SUBMODULES}" ]; then
+        WORK_DIR="${WORK_DIR}" MU_ALOHA_COMMIT="${MU_ALOHA_COMMIT}" \
+            bash "${SCRIPT_DIR}/init_mu_submodules.sh" --extra "${CFG_EXTRA_SUBMODULES}"
+    else
+        WORK_DIR="${WORK_DIR}" MU_ALOHA_COMMIT="${MU_ALOHA_COMMIT}" \
+            bash "${SCRIPT_DIR}/init_mu_submodules.sh"
     fi
 fi
 

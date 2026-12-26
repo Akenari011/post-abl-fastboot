@@ -37,7 +37,7 @@ BDS 阶段移除多余启动项，直接引导 `LinuxLoader.efi`。Fastboot 主�
 
 ### 双语支持（`PablI18nLib`）
 
-所有屏幕文案集中定义于 `Resources/pabl_i18n.json`，构建时由 `scripts/gen_pabl_i18n.py` 生成枚举与静态子集字库表（仅收录实际用到的非 ASCII 码点）。界面语言默认英文，可运行时切换为简体中文并持久化至 `misc + 0x1000`；切换仅影响屏幕 UI，所有 `fastboot getvar` / `oem` 协议应答与串口 / `logfs` 日志始终保持英文 ASCII。
+所有屏幕文案集中定义于 `Resources/pabl_i18n.json`，构建时由 `scripts/gen_pabl_i18n.py` 生成枚举与静态子集字库表（仅收录实际用到的非 ASCII 码点）。全局界面语言默认英文，可运行时切换为简体中文并持久化至 `misc + 0x1000`；首次启动许可条款页则默认以简体中文独立显示（点选不同意进入恢复原厂受限页时会在本次启动内存中继承条款页语言，点选同意后其余页面仍听从 `misc + 0x1000`）。语言切换仅影响屏幕 UI，所有 `fastboot getvar` / `oem` 协议应答与串口 / `logfs` 日志始终保持英文 ASCII。
 
 ### `RPMB Operations >` 二级菜单
 

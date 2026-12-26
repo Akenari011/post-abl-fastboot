@@ -769,6 +769,7 @@ def verify_universal_core(
         b"Avoid flashing between 00:00 and 06:00!",
         b"LinuxLoader: first-boot license terms not yet accepted; showing prompt\n",
         b"LinuxLoader: license terms declined; entering stock-restore-only Fastboot\n",
+        b"[Terms] Declined; stock restore UI inherits lang=%a\n",
         b"terms-status\x00",
         b"stock-restore-targets\x00",
         b"oem poweroff\x00",

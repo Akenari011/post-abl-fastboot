@@ -1100,7 +1100,7 @@ SetLicenseTermsAccepted (
   UINT8      PrimaryBootTarget = GetPrimaryBootTarget ();
   BOOLEAN    ScreenLogDisplay = IsScreenLogDisplayEnabled ();
   BOOLEAN    RecordEarlyKlog = IsRecordEarlyKlogEnabled ();
-  UINT8      UiLanguage = PablI18nGetLanguage ();
+  UINT8      UiLanguage = GetUiLanguage ();
   UINT8      BootWdogMode = GetBootHwWdogMode ();
   BOOLEAN    Avb2Passthrough = IsAvb2PassthroughEnabled ();
   BOOLEAN    NoAvbOrangeMode = IsNoAvbOrangeModeEnabled ();
@@ -2066,10 +2066,10 @@ UpdateDeviceStatus (OPTION_MENU_INFO *MsgInfo, INTN Reason)
     return;
   case LICENSE_TERMS_TOGGLE_LANG:
     {
-      UINT8 NewLang = (PablI18nGetLanguage () == PABL_UI_LANG_ZH)
+      UINT8 NewLang = (GetLicenseTermsLanguage () == PABL_UI_LANG_ZH)
                           ? PABL_UI_LANG_EN
                           : PABL_UI_LANG_ZH;
-      PablI18nSetLanguage (NewLang);
+      SetLicenseTermsLanguage (NewLang);
       mWaitForKeyRelease = TRUE;
       RefreshLicenseTermsLanguage (MsgInfo);
     }
@@ -2098,12 +2098,19 @@ UpdateDeviceStatus (OPTION_MENU_INFO *MsgInfo, INTN Reason)
     }
     return;
   case LICENSE_TERMS_DECLINE:
-    SetScreenLogTemporarySuppress (FALSE);
-    SetLicenseTermsDeclined (TRUE);
-    if (IsLicenseTermsLaunchedFromFastboot ()) {
-      DisplayFastbootMenu ();
-    } else {
-      ExitMenuKeysDetection ();
+    {
+      UINT8 TermsLang = GetLicenseTermsLanguage ();
+      SetScreenLogTemporarySuppress (FALSE);
+      PablI18nSetLanguage (TermsLang);
+      SetLicenseTermsDeclined (TRUE);
+      DEBUG ((EFI_D_WARN,
+              "[Terms] Declined; stock restore UI inherits lang=%a\n",
+              PablI18nGetLangCode (TermsLang)));
+      if (IsLicenseTermsLaunchedFromFastboot ()) {
+        DisplayFastbootMenu ();
+      } else {
+        ExitMenuKeysDetection ();
+      }
     }
     return;
   case REREAD_LICENSE_TERMS:

@@ -545,10 +545,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.tag_name }}
+          TAG_INPUT: ${{ inputs.tag_name }}
           VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
         run: |
           set -euo pipefail
           mkdir -p release_artifacts
+
+          CHANGELOG_FILE=""
+          CHANGELOG_URL=""
+          if [ -n "${TAG_INPUT}" ] && [[ "${TAG}" != */* ]] && [ -f "docs/changelog/${TAG}.md" ]; then
+            CHANGELOG_FILE="docs/changelog/${TAG}.md"
+            CHANGELOG_URL="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${TAG}/docs/changelog/${TAG}.md"
+            echo "Found matching changelog: ${CHANGELOG_FILE}"
+          elif [ -n "${TAG_INPUT}" ]; then
+            echo "No matching changelog file found at docs/changelog/${TAG}.md; using default README fallback."
+          else
+            echo "Auto-generated tag (${TAG}); skipping changelog lookup."
+          fi
 
           DEVICE_ENTRIES=()
           DEFAULT_DEVICE=""
@@ -596,6 +609,9 @@ jobs:
             if [ -n "${DEFAULT_DEVICE}" ]; then
               UPDATE_CMD+=(--default-device "${DEFAULT_DEVICE}")
             fi
+            if [ -n "${CHANGELOG_URL}" ]; then
+              UPDATE_CMD+=(--changelog-url "${CHANGELOG_URL}")
+            fi
             "${UPDATE_CMD[@]}"
             HAS_UPDATE_JSON=1
           fi
@@ -605,6 +621,12 @@ jobs:
 
           COMMIT_SUBJECT="$(git log -1 --format='%s' "${GITHUB_SHA}")"
           {
+            if [ -n "${CHANGELOG_FILE}" ]; then
+              cat "${CHANGELOG_FILE}"
+              echo ""
+              echo "---"
+              echo ""
+            fi
             echo "## Automated CI Build (${TAG})"
             echo ""
             echo "- Version: \`${VERSION_NAME}\`"

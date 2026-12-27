@@ -223,9 +223,15 @@ PablBuildThemePalette (
     OutPalette->FocusStartBorder  = PablRgb (0x11, 0x11, 0x11);
     OutPalette->FocusDangerBg     = PablRgb (0x8B, 0x1A, 0x1A);
     OutPalette->FocusDangerBorder = PablRgb (0x33, 0x00, 0x00);
-    OutPalette->FocusText         = PablRgb (0xFF, 0xFF, 0xFF);
-    OutPalette->FocusSubText      = PablRgb (0xD8, 0xEA, 0xFF);
-    OutPalette->SemanticOk        = PablRgb (0x00, 0x77, 0x00);
+    OutPalette->FocusText            = PablRgb (0xFF, 0xFF, 0xFF);
+    OutPalette->FocusSubText         = PablRgb (0xD8, 0xEA, 0xFF);
+    OutPalette->TileInvertBg         = PablRgb (0x18, 0x18, 0x18);
+    OutPalette->TileInvertBorder     = PablRgb (0x00, 0x00, 0x00);
+    OutPalette->TileInvertText       = PablRgb (0xFF, 0xFF, 0xFF);
+    OutPalette->TileInvertSubText    = PablRgb (0xC4, 0xC4, 0xC4);
+    OutPalette->TileInvertPillBg     = PablRgb (0x2A, 0x2A, 0x2A);
+    OutPalette->TileInvertPillBorder = PablRgb (0x66, 0x66, 0x66);
+    OutPalette->SemanticOk           = PablRgb (0x00, 0x77, 0x00);
     OutPalette->SemanticWarn      = PablRgb (0xB5, 0x50, 0x00);
     OutPalette->SemanticErr       = PablRgb (0xBB, 0x00, 0x00);
     OutPalette->SemanticInfo      = PablRgb (0x0B, 0x4A, 0x8B);
@@ -255,9 +261,15 @@ PablBuildThemePalette (
     OutPalette->FocusStartBorder  = PablRgb (0x00, 0xE6, 0x40);
     OutPalette->FocusDangerBg     = PablRgb (0x3C, 0x10, 0x10);
     OutPalette->FocusDangerBorder = PablRgb (0xFF, 0x55, 0x55);
-    OutPalette->FocusText         = PablRgb (0xFF, 0xFF, 0xFF);
-    OutPalette->FocusSubText      = PablRgb (0xCE, 0xE5, 0xFF);
-    OutPalette->SemanticOk        = PablRgb (0x00, 0xDD, 0x44);
+    OutPalette->FocusText            = PablRgb (0xFF, 0xFF, 0xFF);
+    OutPalette->FocusSubText         = PablRgb (0xCE, 0xE5, 0xFF);
+    OutPalette->TileInvertBg         = PablRgb (0xEF, 0xEF, 0xEF);
+    OutPalette->TileInvertBorder     = PablRgb (0xFF, 0xFF, 0xFF);
+    OutPalette->TileInvertText       = PablRgb (0x11, 0x11, 0x11);
+    OutPalette->TileInvertSubText    = PablRgb (0x4A, 0x4A, 0x4A);
+    OutPalette->TileInvertPillBg     = PablRgb (0xDC, 0xDC, 0xDC);
+    OutPalette->TileInvertPillBorder = PablRgb (0x66, 0x66, 0x66);
+    OutPalette->SemanticOk           = PablRgb (0x00, 0xDD, 0x44);
     OutPalette->SemanticWarn      = PablRgb (0xFF, 0xB0, 0x20);
     OutPalette->SemanticErr       = PablRgb (0xFF, 0x4D, 0x4D);
     OutPalette->SemanticInfo      = PablRgb (0x58, 0xA6, 0xFF);
@@ -1546,4 +1558,62 @@ PablCanvasDrawBreedButton (
       Ctx->FontBodyPx,
       Focused,
       TextCol);
+}
+
+VOID
+PablCanvasDrawScrollIndicator (
+  IN OUT PABL_CANVAS_CTX *Ctx,
+  IN     INT32            X,
+  IN     INT32            Y,
+  IN     INT32            W,
+  IN     INT32            H,
+  IN     PABL_ARROW_DIR   Dir
+  )
+{
+  INT32 Cx;
+  INT32 Cy;
+  INT32 Span;
+  INT32 i;
+
+  if ((Ctx == NULL) || (W < 10) || (H < 10)) {
+    return;
+  }
+
+  PablCanvasDrawBox (Ctx, X, Y, W, H,
+                     Ctx->Theme.CardHdrBg, Ctx->Theme.BorderStrong,
+                     Ctx->BorderThin);
+
+  Cx = X + (W / 2);
+  Cy = Y + (H / 2);
+  Span = ((W < H) ? W : H) / 4;
+  if (Span < 3) {
+    Span = 3;
+  }
+
+  for (i = 0; i <= Span; i++) {
+    INT32 Half = Span - i;
+    switch (Dir) {
+    case PABL_ARROW_LEFT:
+      PablCanvasFillRect (Ctx, Cx - (Span / 2) + (Span - i),
+                          Cy - Half, 1, (Half * 2) + 1,
+                          Ctx->Theme.TextPrimary);
+      break;
+    case PABL_ARROW_RIGHT:
+      PablCanvasFillRect (Ctx, Cx - (Span / 2) + i,
+                          Cy - Half, 1, (Half * 2) + 1,
+                          Ctx->Theme.TextPrimary);
+      break;
+    case PABL_ARROW_UP:
+      PablCanvasFillRect (Ctx, Cx - Half,
+                          Cy - (Span / 2) + (Span - i), (Half * 2) + 1, 1,
+                          Ctx->Theme.TextPrimary);
+      break;
+    case PABL_ARROW_DOWN:
+    default:
+      PablCanvasFillRect (Ctx, Cx - Half,
+                          Cy - (Span / 2) + i, (Half * 2) + 1, 1,
+                          Ctx->Theme.TextPrimary);
+      break;
+    }
+  }
 }

@@ -1145,23 +1145,39 @@ RebuildAllFastbootPages (VOID)
 }
 
 STATIC EFI_GRAPHICS_OUTPUT_BLT_PIXEL
-ResolveTileAccentColor (
-  IN CONST PABL_THEME_PALETTE *Theme,
-  IN PABL_TILE_ACCENT          Accent
+ResolveTileAccentColorForBg (
+  IN PABL_TILE_ACCENT Accent,
+  IN BOOLEAN          OnLightSurface
   )
 {
+  if (OnLightSurface) {
+    switch (Accent) {
+    case PABL_ACCENT_START:
+      return PablRgb (0x00, 0x7A, 0x00);
+    case PABL_ACCENT_WARN:
+      return PablRgb (0xB5, 0x50, 0x00);
+    case PABL_ACCENT_DANGER:
+      return PablRgb (0xBB, 0x00, 0x00);
+    case PABL_ACCENT_MUTED:
+      return PablRgb (0x6E, 0x6E, 0x6E);
+    case PABL_ACCENT_INFO:
+    default:
+      return PablRgb (0x0B, 0x4A, 0x8B);
+    }
+  }
+
   switch (Accent) {
   case PABL_ACCENT_START:
-    return Theme->SemanticOk;
+    return PablRgb (0x00, 0xDD, 0x44);
   case PABL_ACCENT_WARN:
-    return Theme->SemanticWarn;
+    return PablRgb (0xFF, 0xB0, 0x20);
   case PABL_ACCENT_DANGER:
-    return Theme->SemanticErr;
+    return PablRgb (0xFF, 0x4D, 0x4D);
   case PABL_ACCENT_MUTED:
-    return Theme->TextMuted;
+    return PablRgb (0x78, 0x78, 0x78);
   case PABL_ACCENT_INFO:
   default:
-    return Theme->SemanticInfo;
+    return PablRgb (0x58, 0xA6, 0xFF);
   }
 }
 
@@ -1285,7 +1301,56 @@ DrawMainMenuStatusAndAlerts (
 }
 
 STATIC VOID
-RenderSingleMetroTile (
+ResolveMetroTileColors (
+  IN  CONST PABL_THEME_PALETTE         *Theme,
+  IN  CONST PABL_METRO_TILE            *Tile,
+  IN  BOOLEAN                           Focused,
+  OUT EFI_GRAPHICS_OUTPUT_BLT_PIXEL    *OutBg,
+  OUT EFI_GRAPHICS_OUTPUT_BLT_PIXEL    *OutBorder,
+  OUT EFI_GRAPHICS_OUTPUT_BLT_PIXEL    *OutAccent,
+  OUT EFI_GRAPHICS_OUTPUT_BLT_PIXEL    *OutTitle,
+  OUT EFI_GRAPHICS_OUTPUT_BLT_PIXEL    *OutSub,
+  OUT EFI_GRAPHICS_OUTPUT_BLT_PIXEL    *OutIcon,
+  OUT EFI_GRAPHICS_OUTPUT_BLT_PIXEL    *OutPillBg,
+  OUT EFI_GRAPHICS_OUTPUT_BLT_PIXEL    *OutPillBorder,
+  OUT EFI_GRAPHICS_OUTPUT_BLT_PIXEL    *OutPillText,
+  OUT INT32                            *OutBorderThick,
+  IN  INT32                             BorderThin,
+  IN  INT32                             BorderStrong
+  )
+{
+  BOOLEAN SurfaceIsLight;
+
+  if (Focused) {
+    /* Pure highlight background + inverted foreground (no tile resize) */
+    SurfaceIsLight = (Theme->Mode == PABL_THEME_DARK);
+    *OutAccent = ResolveTileAccentColorForBg (Tile->Accent, SurfaceIsLight);
+    *OutBg = Theme->TileInvertBg;
+    *OutBorder = Theme->TileInvertBorder;
+    *OutTitle = Tile->IsStub ? Theme->TileInvertSubText : Theme->TileInvertText;
+    *OutSub = Theme->TileInvertSubText;
+    *OutIcon = Tile->IsStub ? Theme->TileInvertSubText : Theme->TileInvertText;
+    *OutPillBg = Theme->TileInvertPillBg;
+    *OutPillBorder = Theme->TileInvertPillBorder;
+    *OutPillText = Tile->IsStub ? Theme->TileInvertSubText : Theme->TileInvertText;
+    *OutBorderThick = BorderStrong;
+  } else {
+    SurfaceIsLight = (Theme->Mode == PABL_THEME_LIGHT);
+    *OutAccent = ResolveTileAccentColorForBg (Tile->Accent, SurfaceIsLight);
+    *OutBg = Theme->CardBg;
+    *OutBorder = Tile->IsStub ? Theme->BorderSubtle : Theme->BorderNormal;
+    *OutTitle = Tile->IsStub ? Theme->TextMuted : Theme->TextPrimary;
+    *OutSub = Theme->TextSecondary;
+    *OutIcon = Tile->IsStub ? Theme->TextMuted : *OutAccent;
+    *OutPillBg = Theme->TableKeyBg;
+    *OutPillBorder = Theme->BorderSubtle;
+    *OutPillText = Tile->IsStub ? Theme->TextMuted : *OutAccent;
+    *OutBorderThick = BorderThin;
+  }
+}
+
+STATIC VOID
+RenderLandscapeMetroTile (
   IN OUT PABL_CANVAS_CTX       *Ctx,
   IN     CONST PABL_METRO_TILE *Tile,
   IN     UINT32                 IndexZeroBased,
@@ -1301,6 +1366,7 @@ RenderSingleMetroTile (
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL AccentCol;
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL TitleCol;
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL SubCol;
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL IconCol;
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL PillBg;
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL PillBorder;
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL PillText;
@@ -1313,38 +1379,13 @@ RenderSingleMetroTile (
   INT32                         TitleMaxH;
   CHAR8                         IdxStr[12];
 
-  AccentCol = ResolveTileAccentColor (&Ctx->Theme, Tile->Accent);
+  ResolveMetroTileColors (
+      &Ctx->Theme, Tile, Focused,
+      &Bg, &Border, &AccentCol, &TitleCol, &SubCol, &IconCol,
+      &PillBg, &PillBorder, &PillText, &Thick,
+      Ctx->BorderThin, Ctx->BorderStrong);
 
-  if (Focused) {
-    if (Tile->Accent == PABL_ACCENT_START) {
-      Bg = Ctx->Theme.FocusStartBg;
-      Border = Ctx->Theme.FocusStartBorder;
-    } else if (Tile->Accent == PABL_ACCENT_DANGER) {
-      Bg = Ctx->Theme.FocusDangerBg;
-      Border = Ctx->Theme.FocusDangerBorder;
-    } else {
-      Bg = Ctx->Theme.FocusBg;
-      Border = Ctx->Theme.FocusBorder;
-    }
-    TitleCol = Ctx->Theme.FocusText;
-    SubCol = Ctx->Theme.FocusSubText;
-    PillBg = Ctx->Theme.CardBg;
-    PillBorder = Border;
-    PillText = Tile->IsStub ? Ctx->Theme.TextMuted : Ctx->Theme.TextPrimary;
-    Thick = Ctx->BorderStrong;
-    AccentH = Ctx->BorderStrong * 3;
-  } else {
-    Bg = Ctx->Theme.CardBg;
-    Border = Tile->IsStub ? Ctx->Theme.BorderSubtle : Ctx->Theme.BorderNormal;
-    TitleCol = Tile->IsStub ? Ctx->Theme.TextMuted : Ctx->Theme.TextPrimary;
-    SubCol = Ctx->Theme.TextSecondary;
-    PillBg = Ctx->Theme.TableKeyBg;
-    PillBorder = Ctx->Theme.BorderSubtle;
-    PillText = Tile->IsStub ? Ctx->Theme.TextMuted : AccentCol;
-    Thick = Ctx->BorderThin;
-    AccentH = Ctx->BorderThin * 3;
-  }
-
+  AccentH = Ctx->BorderStrong * 2;
   PablCanvasDrawBox (Ctx, X, Y, W, H, Bg, Border, Thick);
   PablCanvasFillRect (Ctx, X + Thick, Y + Thick, W - (Thick * 2),
                       AccentH, AccentCol);
@@ -1361,8 +1402,7 @@ RenderSingleMetroTile (
 
   PablCanvasDrawTileIcon (Ctx, X + W - Pad - IconSz,
                           Y + Thick + AccentH + (Pad / 2),
-                          IconSz, Tile->Icon,
-                          Focused ? Ctx->Theme.FocusText : AccentCol);
+                          IconSz, Tile->Icon, IconCol);
 
   PillH = (INT32)PablCanvasLineHeight (Ctx->FontSmallPx) + 10;
   if (Tile->Badge[0] != '\0') {
@@ -1388,6 +1428,186 @@ RenderSingleMetroTile (
     PablCanvasDrawTextWrapped (Ctx, X + Pad, TitleTopY, W - (Pad * 2),
                                TitleMaxH, Tile->Title, Ctx->FontTileTitlePx,
                                TRUE, TitleCol, 4, FALSE);
+  }
+}
+
+STATIC VOID
+RenderPortraitMetroTile (
+  IN OUT PABL_CANVAS_CTX       *Ctx,
+  IN     CONST PABL_METRO_TILE *Tile,
+  IN     UINT32                 IndexZeroBased,
+  IN     BOOLEAN                Focused,
+  IN     INT32                  X,
+  IN     INT32                  Y,
+  IN     INT32                  W,
+  IN     INT32                  H
+  )
+{
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL Bg;
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL Border;
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL AccentCol;
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL TitleCol;
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL SubCol;
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL IconCol;
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL PillBg;
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL PillBorder;
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL PillText;
+  INT32                         Thick;
+  INT32                         AccentW;
+  INT32                         PadX;
+  INT32                         MaxIconSz;
+  INT32                         IconSz;
+  INT32                         IdxW;
+  INT32                         IdxY;
+  INT32                         IconX;
+  INT32                         TitleX;
+  INT32                         RightLimitX;
+  UINT32                        TitleFontPx;
+  INT32                         TitleLineH;
+  INT32                         DescLineH;
+  CHAR8                         IdxStr[12];
+
+  ResolveMetroTileColors (
+      &Ctx->Theme, Tile, Focused,
+      &Bg, &Border, &AccentCol, &TitleCol, &SubCol, &IconCol,
+      &PillBg, &PillBorder, &PillText, &Thick,
+      Ctx->BorderThin, Ctx->BorderStrong);
+
+  AccentW = Ctx->BorderStrong * 3;
+  PablCanvasDrawBox (Ctx, X, Y, W, H, Bg, Border, Thick);
+  PablCanvasFillRect (Ctx, X + Thick, Y + Thick, AccentW,
+                      H - (Thick * 2), AccentCol);
+
+  PadX = (W / 32 > 14) ? (W / 32) : 14;
+  MaxIconSz = (INT32)(Ctx->FontTitlePx * 2U) + 12;
+  if (MaxIconSz > (W / 8)) {
+    MaxIconSz = W / 8;
+  }
+  if (MaxIconSz < 24) {
+    MaxIconSz = 24;
+  }
+  IconSz = (H * 38) / 100;
+  if (IconSz > MaxIconSz) {
+    IconSz = MaxIconSz;
+  }
+  if (IconSz > (H - 24)) {
+    IconSz = H - 24;
+  }
+  if (IconSz < 20) {
+    IconSz = 20;
+  }
+
+  AsciiSPrint (IdxStr, sizeof (IdxStr), "%02u", IndexZeroBased + 1U);
+  IdxW = (INT32)PablCanvasMeasureText (IdxStr, Ctx->FontBodyPx, TRUE);
+  IdxY = Y + ((H - (INT32)PablCanvasLineHeight (Ctx->FontBodyPx)) / 2);
+  PablCanvasDrawText (Ctx, X + Thick + AccentW + PadX, IdxY,
+                      IdxStr, Ctx->FontBodyPx, TRUE, SubCol);
+
+  IconX = X + Thick + AccentW + PadX + IdxW + PadX;
+  PablCanvasDrawTileIcon (Ctx, IconX, Y + ((H - IconSz) / 2),
+                          IconSz, Tile->Icon, IconCol);
+
+  RightLimitX = X + W - Thick - PadX;
+  if (Tile->Badge[0] != '\0') {
+    INT32 PillH = (INT32)PablCanvasLineHeight (Ctx->FontSmallPx) + 16;
+    INT32 PillW = (INT32)PablCanvasMeasureText (Tile->Badge, Ctx->FontSmallPx, TRUE) + 28;
+    INT32 MinPillW = W / 5;
+    INT32 MaxPillW = (W * 38) / 100;
+    INT32 PillX;
+    INT32 PillY;
+
+    if (PillH > (H - 12)) {
+      PillH = H - 12;
+    }
+    if (PillW < MinPillW) {
+      PillW = MinPillW;
+    }
+    if (PillW > MaxPillW) {
+      PillW = MaxPillW;
+    }
+    PillX = RightLimitX - PillW;
+    PillY = Y + ((H - PillH) / 2);
+    if (PillX > (IconX + IconSz + 40)) {
+      PablCanvasDrawBox (Ctx, PillX, PillY, PillW, PillH,
+                         PillBg, PillBorder, Ctx->BorderThin);
+      PablCanvasDrawTextCentered (Ctx, PillX, PillY, PillW, PillH,
+                                  Tile->Badge, Ctx->FontSmallPx, TRUE,
+                                  PillText);
+      RightLimitX = PillX - PadX;
+    }
+  }
+
+  TitleX = IconX + IconSz + PadX;
+  TitleFontPx = (H >= ((INT32)PablCanvasLineHeight (Ctx->FontTitlePx) * 3))
+                    ? Ctx->FontTitlePx
+                    : Ctx->FontTileTitlePx;
+  TitleLineH = (INT32)PablCanvasLineHeight (TitleFontPx);
+  DescLineH = (INT32)PablCanvasLineHeight (Ctx->FontSmallPx);
+
+  if (RightLimitX > (TitleX + 24)) {
+    INT32   MaxTitleW = RightLimitX - TitleX;
+    BOOLEAN ShowSubDesc = (Tile->Desc[0] != '\0') &&
+                          (H >= (TitleLineH + DescLineH + 40));
+
+    if (ShowSubDesc) {
+      INT32 TitleBlockH = TitleLineH;
+      UINT32 SingleTitleW = PablCanvasMeasureText (Tile->Title, TitleFontPx, TRUE);
+      INT32 DescMaxLines =
+          (H >= (TitleLineH + (DescLineH * 3) + 44))
+              ? 3
+              : ((H >= (TitleLineH + (DescLineH * 2) + 36)) ? 2 : 1);
+      INT32 DescMaxH = (DescLineH * DescMaxLines) + (DescMaxLines * 3) + 4;
+      INT32 DescBlockH;
+      INT32 BlockGap = 8;
+      INT32 TotalTextH;
+      INT32 BlockTopY;
+
+      if (((INT32)SingleTitleW > MaxTitleW) &&
+          (H >= ((TitleLineH * 2) + DescLineH + 48))) {
+        TitleBlockH = PablCanvasDrawTextWrapped (
+            NULL, 0, 0, MaxTitleW, (TitleLineH * 2) + 4,
+            Tile->Title, TitleFontPx, TRUE, TitleCol, 2, TRUE);
+      }
+
+      DescBlockH = PablCanvasDrawTextWrapped (
+          NULL, 0, 0, MaxTitleW, DescMaxH,
+          Tile->Desc, Ctx->FontSmallPx, FALSE, SubCol, 3, TRUE);
+      if (DescBlockH <= 0) {
+        DescBlockH = DescLineH;
+      }
+
+      TotalTextH = TitleBlockH + BlockGap + DescBlockH;
+      BlockTopY = Y + ((H - TotalTextH) / 2);
+
+      if (TitleBlockH > TitleLineH) {
+        PablCanvasDrawTextWrapped (
+            Ctx, TitleX, BlockTopY, MaxTitleW, TitleBlockH + 4,
+            Tile->Title, TitleFontPx, TRUE, TitleCol, 2, FALSE);
+      } else {
+        PablCanvasDrawTextEllipsis (
+            Ctx, TitleX, BlockTopY, MaxTitleW,
+            Tile->Title, TitleFontPx, TRUE, TitleCol);
+      }
+
+      PablCanvasDrawTextWrapped (
+          Ctx, TitleX, BlockTopY + TitleBlockH + BlockGap,
+          MaxTitleW, DescMaxH,
+          Tile->Desc, Ctx->FontSmallPx, FALSE, SubCol, 3, FALSE);
+    } else {
+      UINT32 SingleW = PablCanvasMeasureText (Tile->Title, TitleFontPx, TRUE);
+      if (((INT32)SingleW <= MaxTitleW) || (H < ((TitleLineH * 2) + 12))) {
+        PablCanvasDrawTextEllipsis (Ctx, TitleX, Y + ((H - TitleLineH) / 2),
+                                    MaxTitleW, Tile->Title,
+                                    TitleFontPx, TRUE, TitleCol);
+      } else {
+        INT32 WrapH = PablCanvasDrawTextWrapped (
+            NULL, 0, 0, MaxTitleW, H - 10, Tile->Title,
+            TitleFontPx, TRUE, TitleCol, 2, TRUE);
+        PablCanvasDrawTextWrapped (
+            Ctx, TitleX, Y + ((H - WrapH) / 2), MaxTitleW, H - 10,
+            Tile->Title, TitleFontPx, TRUE, TitleCol, 2, FALSE);
+      }
+    }
   }
 }
 
@@ -1417,28 +1637,20 @@ RenderMetroTilePageCanvas (
   IN UINT32                    SelectedIndex
   )
 {
-  EFI_STATUS      Status;
-  PABL_CANVAS_CTX Ctx;
-  CHAR8           IdxBadge[24];
-  INT32           ContentX;
-  INT32           ContentW;
-  INT32           CurY;
-  INT32           BottomLimitY;
-  INT32           DescLineH;
-  INT32           DescBoxH;
-  INT32           DescBoxY;
-  INT32           StripTopY;
-  INT32           StripAvailH;
-  INT32           TileGap;
-  INT32           NormalTileW;
-  INT32           FocusTileW;
-  INT32           NormalTileH;
-  INT32           FocusTileH;
-  INT32           TotalStripW;
-  INT32           FocusLeftInStrip = 0;
-  INT32           ScrollX = 0;
-  INT32           CurTileX;
-  UINT32          i;
+  EFI_STATUS                    Status;
+  PABL_CANVAS_CTX               Ctx;
+  CHAR8                         IdxBadge[24];
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL DescAccent;
+  INT32                         ContentX;
+  INT32                         ContentW;
+  INT32                         CurY;
+  INT32                         BottomLimitY;
+  INT32                         DescLineH;
+  INT32                         DescBoxH;
+  INT32                         DescBoxY;
+  INT32                         StripTopY;
+  INT32                         StripAvailH;
+  UINT32                        i;
 
   if ((Page == NULL) || (Page->OptionCount == 0U)) {
     return EFI_INVALID_PARAMETER;
@@ -1469,7 +1681,7 @@ RenderMetroTilePageCanvas (
   BottomLimitY = (INT32)Ctx.ViewportH - Ctx.MarginY -
                  (Ctx.SplitSerialActive ? Ctx.BorderStrong : 0);
 
-  /* Bottom description box matching sketch under the Metro tile strip */
+  /* Bottom description box under the Metro tile region */
   DescLineH = (INT32)PablCanvasLineHeight (Ctx.FontBodyPx);
   DescBoxH = (DescLineH * 2) + 18;
   if ((BottomLimitY - CurY) < (DescBoxH + 110)) {
@@ -1477,11 +1689,13 @@ RenderMetroTilePageCanvas (
   }
   DescBoxY = BottomLimitY - DescBoxH;
 
+  DescAccent = ResolveTileAccentColorForBg (
+      Page->Tiles[SelectedIndex].Accent,
+      (Ctx.Theme.Mode == PABL_THEME_LIGHT));
   PablCanvasDrawBox (&Ctx, ContentX, DescBoxY, ContentW, DescBoxH,
                      Ctx.Theme.CardBg, Ctx.Theme.BorderStrong, Ctx.BorderThin);
   PablCanvasFillRect (&Ctx, ContentX, DescBoxY, Ctx.BorderStrong * 2, DescBoxH,
-                      ResolveTileAccentColor (&Ctx.Theme,
-                                              Page->Tiles[SelectedIndex].Accent));
+                      DescAccent);
   PablCanvasDrawTextWrapped (
       &Ctx,
       ContentX + (Ctx.BorderStrong * 2) + 12,
@@ -1495,101 +1709,165 @@ RenderMetroTilePageCanvas (
       2,
       FALSE);
 
-  /* Horizontal Metro Big-Tile Strip */
   StripTopY = CurY + 4;
   StripAvailH = (DescBoxY - 10) - StripTopY;
   if (StripAvailH < 72) {
     StripAvailH = 72;
   }
 
-  TileGap = (ContentW / 68 > 10) ? (ContentW / 68) : 10;
-  if (Ctx.ScreenW >= Ctx.ScreenH) {
-    /* Landscape: 5 tiles (4 normal + 1 wider focused) fill ContentW cleanly */
-    NormalTileW = ((ContentW - (TileGap * 4)) * 100) / 528;
-  } else {
-    /* Portrait: ~2.6 large Metro tiles visible in horizontal viewport */
-    NormalTileW = ((ContentW - (TileGap * 2)) * 100) / 275;
-  }
-  if (NormalTileW < 110) {
-    NormalTileW = 110;
-  }
-  FocusTileW = (NormalTileW * 128) / 100;
+  if (Ctx.ScreenW < Ctx.ScreenH) {
+    /*
+     * Portrait devices: Vertical scrolling full-width Metro tile stack to
+     * maximize tall-screen area utilization. All tiles share uniform size.
+     */
+    UINT32 MaxVis = (StripAvailH >=
+                     (((INT32)PablCanvasLineHeight (Ctx.FontTileTitlePx) + 56) * 6))
+                        ? 6U
+                        : 5U;
+    UINT32 VisibleSlots = (Page->OptionCount < MaxVis)
+                              ? Page->OptionCount
+                              : MaxVis;
+    INT32  TileGapY;
+    INT32  TileH;
+    INT32  MinTileH;
+    INT32  MaxTileH;
+    INT32  TotalStackH;
+    INT32  FocusTopInStack;
+    INT32  ScrollY = 0;
 
-  NormalTileH = (StripAvailH * 86) / 100;
-  if (NormalTileH > ((NormalTileW * 112) / 100)) {
-    NormalTileH = (NormalTileW * 112) / 100;
-  }
-  if (NormalTileH < 72) {
-    NormalTileH = (StripAvailH > 72) ? 72 : StripAvailH;
-  }
-  FocusTileH = NormalTileH + ((StripAvailH - NormalTileH) / 2);
-  if (FocusTileH > StripAvailH) {
-    FocusTileH = StripAvailH;
-  }
-
-  TotalStripW = 0;
-  for (i = 0U; i < Page->OptionCount; i++) {
-    INT32 Tw = (i == SelectedIndex) ? FocusTileW : NormalTileW;
-    if (i == SelectedIndex) {
-      FocusLeftInStrip = TotalStripW;
+    if (VisibleSlots == 0U) {
+      VisibleSlots = 1U;
     }
-    TotalStripW += Tw;
-    if ((i + 1U) < Page->OptionCount) {
-      TotalStripW += TileGap;
+    TileGapY = (StripAvailH / 64 > 8) ? (StripAvailH / 64) : 8;
+    if (TileGapY > 22) {
+      TileGapY = 22;
     }
-  }
 
-  if (TotalStripW <= ContentW) {
-    ScrollX = 0;
+    TileH = (StripAvailH - ((INT32)(VisibleSlots - 1U) * TileGapY)) /
+            (INT32)VisibleSlots;
+    MinTileH = (INT32)PablCanvasLineHeight (Ctx.FontTileTitlePx) + 28;
+    MaxTileH = StripAvailH / 3;
+    if (MaxTileH < MinTileH) {
+      MaxTileH = MinTileH;
+    }
+    if (TileH > MaxTileH) {
+      TileH = MaxTileH;
+    }
+    if (TileH < MinTileH) {
+      TileH = MinTileH;
+    }
+
+    TotalStackH = ((INT32)Page->OptionCount * TileH) +
+                  (((INT32)Page->OptionCount - 1) * TileGapY);
+    FocusTopInStack = (INT32)SelectedIndex * (TileH + TileGapY);
+
+    if (TotalStackH > StripAvailH) {
+      INT32 FocusCenterY = FocusTopInStack + (TileH / 2);
+      ScrollY = FocusCenterY - (StripAvailH / 2);
+      if (ScrollY < 0) {
+        ScrollY = 0;
+      }
+      if (ScrollY > (TotalStackH - StripAvailH)) {
+        ScrollY = TotalStackH - StripAvailH;
+      }
+    }
+
+    PablCanvasSetClip (&Ctx, ContentX, StripTopY, ContentW, StripAvailH);
+    for (i = 0U; i < Page->OptionCount; i++) {
+      INT32 Ty = StripTopY + ((INT32)i * (TileH + TileGapY)) - ScrollY;
+      if (((Ty + TileH) > StripTopY) && (Ty < (StripTopY + StripAvailH))) {
+        RenderPortraitMetroTile (&Ctx, &Page->Tiles[i], i,
+                                 (i == SelectedIndex),
+                                 ContentX, Ty, ContentW, TileH);
+      }
+    }
+    PablCanvasResetClip (&Ctx);
+
+    if (TotalStackH > StripAvailH) {
+      INT32 IndW = (INT32)PablCanvasLineHeight (Ctx.FontSmallPx) + 18;
+      INT32 IndH = (INT32)PablCanvasLineHeight (Ctx.FontSmallPx) + 6;
+      INT32 IndX = ContentX + ContentW - IndW;
+
+      if (ScrollY > 0) {
+        PablCanvasDrawScrollIndicator (&Ctx, IndX, StripTopY, IndW, IndH,
+                                       PABL_ARROW_UP);
+      }
+      if (ScrollY < (TotalStackH - StripAvailH)) {
+        PablCanvasDrawScrollIndicator (&Ctx, IndX,
+                                       StripTopY + StripAvailH - IndH,
+                                       IndW, IndH, PABL_ARROW_DOWN);
+      }
+    }
   } else {
-    INT32 FocusCenter = FocusLeftInStrip + (FocusTileW / 2);
-    ScrollX = FocusCenter - (ContentW / 2);
-    if (ScrollX < 0) {
+    /*
+     * Landscape devices: Horizontal scrolling Metro big-tile strip with
+     * uniform tile dimensions (no zoom/resize on focus).
+     */
+    UINT32 Cols = (Page->OptionCount == 4U) ? 4U : 5U;
+    INT32  TileGapX = (ContentW / 68 > 10) ? (ContentW / 68) : 10;
+    INT32  TileW = (ContentW - ((INT32)(Cols - 1U) * TileGapX)) / (INT32)Cols;
+    INT32  TileH;
+    INT32  TotalStripW;
+    INT32  FocusLeftInStrip;
+    INT32  ScrollX = 0;
+    INT32  StartX = ContentX;
+    INT32  Ty;
+
+    if (TileW < 110) {
+      TileW = 110;
+    }
+
+    TileH = (StripAvailH * 94) / 100;
+    if (TileH > ((TileW * 120) / 100)) {
+      TileH = (TileW * 120) / 100;
+    }
+    if (TileH < 72) {
+      TileH = (StripAvailH > 72) ? 72 : StripAvailH;
+    }
+
+    TotalStripW = ((INT32)Page->OptionCount * TileW) +
+                  (((INT32)Page->OptionCount - 1) * TileGapX);
+    FocusLeftInStrip = (INT32)SelectedIndex * (TileW + TileGapX);
+
+    if (TotalStripW <= ContentW) {
+      StartX = ContentX + ((ContentW - TotalStripW) / 2);
       ScrollX = 0;
+    } else {
+      INT32 FocusCenterX = FocusLeftInStrip + (TileW / 2);
+      ScrollX = FocusCenterX - (ContentW / 2);
+      if (ScrollX < 0) {
+        ScrollX = 0;
+      }
+      if (ScrollX > (TotalStripW - ContentW)) {
+        ScrollX = TotalStripW - ContentW;
+      }
     }
-    if (ScrollX > (TotalStripW - ContentW)) {
-      ScrollX = TotalStripW - ContentW;
+
+    Ty = StripTopY + ((StripAvailH - TileH) / 2);
+    PablCanvasSetClip (&Ctx, ContentX, StripTopY, ContentW, StripAvailH);
+    for (i = 0U; i < Page->OptionCount; i++) {
+      INT32 Tx = StartX + ((INT32)i * (TileW + TileGapX)) - ScrollX;
+      if (((Tx + TileW) > ContentX) && (Tx < (ContentX + ContentW))) {
+        RenderLandscapeMetroTile (&Ctx, &Page->Tiles[i], i,
+                                  (i == SelectedIndex),
+                                  Tx, Ty, TileW, TileH);
+      }
     }
-  }
+    PablCanvasResetClip (&Ctx);
 
-  PablCanvasSetClip (&Ctx, ContentX, StripTopY, ContentW, StripAvailH);
-  CurTileX = ContentX - ScrollX;
-  for (i = 0U; i < Page->OptionCount; i++) {
-    BOOLEAN IsFocus = (i == SelectedIndex);
-    INT32   Tw = IsFocus ? FocusTileW : NormalTileW;
-    INT32   Th = IsFocus ? FocusTileH : NormalTileH;
-    INT32   Ty = StripTopY + ((StripAvailH - Th) / 2);
+    if (TotalStripW > ContentW) {
+      INT32 IndW = (INT32)PablCanvasLineHeight (Ctx.FontSmallPx) + 8;
+      INT32 IndH = (INT32)PablCanvasLineHeight (Ctx.FontBodyPx) + 14;
+      INT32 IndY = StripTopY + ((StripAvailH - IndH) / 2);
 
-    if (((CurTileX + Tw) > ContentX) && (CurTileX < (ContentX + ContentW))) {
-      RenderSingleMetroTile (&Ctx, &Page->Tiles[i], i, IsFocus,
-                             CurTileX, Ty, Tw, Th);
-    }
-    CurTileX += Tw + TileGap;
-  }
-  PablCanvasResetClip (&Ctx);
-
-  /* Overflow indicator tabs on left/right edges when horizontal strip pans */
-  if (TotalStripW > ContentW) {
-    INT32 IndW = (INT32)PablCanvasMeasureText ("<", Ctx.FontBodyPx, TRUE) + 14;
-    INT32 IndH = (INT32)PablCanvasLineHeight (Ctx.FontBodyPx) + 10;
-    INT32 IndY = StripTopY + ((StripAvailH - IndH) / 2);
-
-    if (ScrollX > 0) {
-      PablCanvasDrawBox (&Ctx, ContentX, IndY, IndW, IndH,
-                         Ctx.Theme.CardHdrBg, Ctx.Theme.BorderStrong,
-                         Ctx.BorderThin);
-      PablCanvasDrawTextCentered (&Ctx, ContentX, IndY, IndW, IndH,
-                                  "<", Ctx.FontBodyPx, TRUE,
-                                  Ctx.Theme.TextPrimary);
-    }
-    if (ScrollX < (TotalStripW - ContentW)) {
-      INT32 RightX = ContentX + ContentW - IndW;
-      PablCanvasDrawBox (&Ctx, RightX, IndY, IndW, IndH,
-                         Ctx.Theme.CardHdrBg, Ctx.Theme.BorderStrong,
-                         Ctx.BorderThin);
-      PablCanvasDrawTextCentered (&Ctx, RightX, IndY, IndW, IndH,
-                                  ">", Ctx.FontBodyPx, TRUE,
-                                  Ctx.Theme.TextPrimary);
+      if (ScrollX > 0) {
+        PablCanvasDrawScrollIndicator (&Ctx, ContentX, IndY, IndW, IndH,
+                                       PABL_ARROW_LEFT);
+      }
+      if (ScrollX < (TotalStripW - ContentW)) {
+        PablCanvasDrawScrollIndicator (&Ctx, ContentX + ContentW - IndW,
+                                       IndY, IndW, IndH, PABL_ARROW_RIGHT);
+      }
     }
   }
 

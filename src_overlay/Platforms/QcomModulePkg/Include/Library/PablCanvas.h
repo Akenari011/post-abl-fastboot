@@ -53,6 +53,12 @@ typedef struct {
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL FocusDangerBorder;
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL FocusText;
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL FocusSubText;
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL TileInvertBg;
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL TileInvertBorder;
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL TileInvertText;
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL TileInvertSubText;
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL TileInvertPillBg;
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL TileInvertPillBorder;
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL SemanticOk;
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL SemanticWarn;
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL SemanticErr;
@@ -330,6 +336,23 @@ PablCanvasDrawBreedButton (
   IN     BOOLEAN          Focused,
   IN     BOOLEAN          IsDanger,
   IN     BOOLEAN          IsDisabled
+  );
+
+typedef enum {
+  PABL_ARROW_LEFT = 0,
+  PABL_ARROW_RIGHT,
+  PABL_ARROW_UP,
+  PABL_ARROW_DOWN
+} PABL_ARROW_DIR;
+
+VOID
+PablCanvasDrawScrollIndicator (
+  IN OUT PABL_CANVAS_CTX *Ctx,
+  IN     INT32            X,
+  IN     INT32            Y,
+  IN     INT32            W,
+  IN     INT32            H,
+  IN     PABL_ARROW_DIR   Dir
   );
 
 #endif /* __PABL_CANVAS_H__ */

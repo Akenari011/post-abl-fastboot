@@ -8,7 +8,7 @@ Fastboot UI 渲染模拟器用于在宿主机（Windows / Linux / WSL2）上直�
 
 - `src_overlay/Platforms/QcomModulePkg/Library/BootLib/PablCanvas.c`（32-bpp 离屏帧缓冲与脏矩形 `GOP->Blt` 提交、基于 RTC 锚点的 Breed 日夜双色主题、`DejaVuSansMono` + `DroidSansFallbackFull` 36px `4-bit` 灰度双线性抗锯齿文字排版、矢量品牌 Logo 与磁贴几何图标绘制）
 - `src_overlay/Platforms/QcomModulePkg/Library/BootLib/DrawUI.c`（开机画面备份恢复与第一屏 `Y = 76%` 纯黑底抗锯齿叠加提示横幅）
-- `src_overlay/Platforms/QcomModulePkg/Library/BootLib/FastbootMenu.c`（Metro 横向大磁贴主菜单、`Reboot Options` / `RPMB Options` / `PABL Settings` 二级磁贴页、`Device Info` Breed 带边框单/双栏键值表格、恢复原厂受限页及动态状态刷新）
+- `src_overlay/Platforms/QcomModulePkg/Library/BootLib/FastbootMenu.c`（横屏横向 / 竖屏纵向自适应等尺寸反色高亮 Metro 大磁贴主菜单、`Reboot Options` / `RPMB Options` / `PABL Settings` 二级磁贴页、`Device Info` Breed 带边框单/双栏键值表格、恢复原厂受限页及动态状态刷新）
 - `src_overlay/Platforms/QcomModulePkg/Library/BootLib/UnlockMenu.c`（Breed 警告框 + 底部纵向双矩形按钮确认页：Bootloader 解锁/回锁、关键分区解锁/回锁、RPMB 清零防回滚、切换区域锁、校验启动模式切换，以及带标题栏右上角语言切换钮的首次启动用户许可协议页）
 - `src_overlay/Platforms/QcomModulePkg/Library/BootLib/MenuKeysDetection.c`（按键导航状态机、主启动目标与语言切换、`misc` 配置持久化）
 - `src_overlay/Platforms/QcomModulePkg/Library/PablI18nLib/PablI18nLib.c`（中英双语字符串表与 `4-bit` 抗锯齿 ASCII/CJK 字形查询）

@@ -310,6 +310,17 @@ PablCanvasDrawTextWrapped (
   );
 
 INT32
+PablCanvasMeasureBreedHeaderHeightForLang (
+  IN CONST PABL_CANVAS_CTX *Ctx,
+  IN UINT8                  Lang
+  );
+
+INT32
+PablCanvasMeasureBreedHeaderHeight (
+  IN CONST PABL_CANVAS_CTX *Ctx
+  );
+
+INT32
 PablCanvasDrawBreedHeaderForLang (
   IN OUT PABL_CANVAS_CTX *Ctx,
   IN     UINT8            Lang,

@@ -72,6 +72,34 @@ GetMinimalActionLabel (IN UINT32 Index)
   }
 }
 
+STATIC INT32
+MeasureMinimalLogLineHeight (
+  IN UINT32 LineIndex,
+  IN INT32  MaxWidth,
+  IN UINT32 FontPx,
+  IN INT32  LineH,
+  IN INT32  WrapLineGap
+  )
+{
+  CHAR8          LineBuf[512];
+  PABL_LOG_LEVEL Lvl = PABL_LOG_LVL_INFO;
+  BOOLEAN        Bold;
+  INT32          H;
+
+  if (!PablLogReaderGetLine (PABL_LOG_SRC_LIVE, LineIndex, LineBuf,
+                             sizeof (LineBuf), &Lvl)) {
+    return LineH;
+  }
+  Bold = (Lvl == PABL_LOG_LVL_ERR);
+  if ((INT32)PablCanvasMeasureText (LineBuf, FontPx, Bold) <= MaxWidth) {
+    return LineH;
+  }
+  H = PablCanvasDrawTextWrapped (
+      NULL, 0, 0, MaxWidth, 0,
+      LineBuf, FontPx, Bold, PablRgb (0, 0, 0), WrapLineGap, TRUE);
+  return (H > LineH) ? H : LineH;
+}
+
 STATIC EFI_STATUS
 RenderMinimalScreen (
   IN UINT32  SelectedIndex,
@@ -101,7 +129,7 @@ RenderMinimalScreen (
   INT32            LogLineH;
   BOOLEAN          HasKeypad;
   CHAR8            BadgeBuf[64];
-  CHAR8            LineBuf[256];
+  CHAR8            LineBuf[512];
   UINT32           i;
 
   PablUiCollectDeviceInfoRows (Rows, &RowCount, ForceSuperRefresh);
@@ -297,30 +325,56 @@ RenderMinimalScreen (
   {
     INT32  BodyY = LogY + HdrH + 6;
     INT32  BodyH = LogH - HdrH - 10;
-    INT32  RowStep = LogLineH + 3;
-    INT32  MaxLines = BodyH / RowStep;
-    UINT32 StartLine;
+    INT32  LogTextW = ContentW - (Pad * 2);
+    INT32  EntryGap = 3;
+    INT32  WrapLineGap = 1;
+    UINT32 StartLine = 0U;
     INT32  CurY;
+    INT32  MaxY;
 
-    if (MaxLines < 1) {
-      MaxLines = 1;
+    if (BodyH < LogLineH) {
+      BodyH = LogLineH;
     }
-    PablCanvasSetClip (&Ctx, ContentX + Pad, BodyY, ContentW - (Pad * 2), BodyH);
+    PablCanvasSetClip (&Ctx, ContentX + Pad, BodyY, LogTextW, BodyH);
 
     if (LineCount == 0U) {
       PablCanvasDrawTextCentered (&Ctx, ContentX, BodyY, ContentW, BodyH,
                                   PablStr (STR_GUI_LOGS_EMPTY),
                                   InfoFontPx, FALSE, Ctx.Theme.TextMuted);
     } else {
-      StartLine = (LineCount > (UINT32)MaxLines)
-                      ? (LineCount - (UINT32)MaxLines)
-                      : 0U;
+      INT32  UsedH = 0;
+      UINT32 BackIdx = LineCount;
+
+      StartLine = LineCount - 1U;
+      while (BackIdx > 0U) {
+        INT32 H;
+        INT32 Needed;
+        BackIdx--;
+        H = MeasureMinimalLogLineHeight (BackIdx, LogTextW, LogFontPx,
+                                         LogLineH, WrapLineGap);
+        Needed = (UsedH == 0) ? H : (EntryGap + H);
+        if ((UsedH > 0) && ((UsedH + Needed) > BodyH)) {
+          break;
+        }
+        UsedH += Needed;
+        StartLine = BackIdx;
+        if (UsedH >= BodyH) {
+          break;
+        }
+      }
+
       CurY = BodyY;
+      MaxY = BodyY + BodyH;
       for (i = StartLine; i < LineCount; i++) {
         PABL_LOG_LEVEL                Lvl = PABL_LOG_LVL_INFO;
         EFI_GRAPHICS_OUTPUT_BLT_PIXEL Col = Ctx.Theme.TextPrimary;
         BOOLEAN                       Bold = FALSE;
+        INT32                         RemH = MaxY - CurY;
+        INT32                         DrawnH;
 
+        if (RemH < LogLineH) {
+          break;
+        }
         if (!PablLogReaderGetLine (PABL_LOG_SRC_LIVE, i, LineBuf,
                                    sizeof (LineBuf), &Lvl)) {
           continue;
@@ -334,10 +388,13 @@ RenderMinimalScreen (
           Col = Ctx.Theme.TextMuted;
         }
 
-        PablCanvasDrawTextEllipsis (&Ctx, ContentX + Pad, CurY,
-                                    ContentW - (Pad * 2),
-                                    LineBuf, LogFontPx, Bold, Col);
-        CurY += RowStep;
+        DrawnH = PablCanvasDrawTextWrapped (
+            &Ctx, ContentX + Pad, CurY, LogTextW, RemH,
+            LineBuf, LogFontPx, Bold, Col, WrapLineGap, FALSE);
+        if (DrawnH < LogLineH) {
+          DrawnH = LogLineH;
+        }
+        CurY += DrawnH + EntryGap;
       }
     }
 

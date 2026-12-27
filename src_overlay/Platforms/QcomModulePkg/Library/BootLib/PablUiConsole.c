@@ -30,6 +30,7 @@
 STATIC PABL_LOG_SOURCE mLogSource = PABL_LOG_SRC_LIVE;
 STATIC BOOLEAN         mLogTailMode = TRUE;
 STATIC UINT32          mLogScrollTop = 0U;
+STATIC UINT32          mLogMaxScrollTop = 0U;
 STATIC UINT32          mLogVisibleLines = 20U;
 
 BOOLEAN
@@ -56,6 +57,7 @@ PablUiConsoleSetLogSource (IN PABL_LOG_SOURCE Source)
   mLogSource = Source;
   mLogTailMode = TRUE;
   mLogScrollTop = 0U;
+  mLogMaxScrollTop = 0U;
 }
 
 VOID
@@ -63,6 +65,7 @@ PablUiConsoleResetLogScroll (VOID)
 {
   mLogTailMode = TRUE;
   mLogScrollTop = 0U;
+  mLogMaxScrollTop = 0U;
 }
 
 STATIC EFI_GRAPHICS_OUTPUT_BLT_PIXEL
@@ -1127,6 +1130,35 @@ RenderDeviceInfoPageCanvas (IN BOOLEAN ForceSuperRefresh)
   return PablCanvasEndFrame (&Ctx);
 }
 
+STATIC INT32
+MeasureConsoleLogLineHeight (
+  IN PABL_LOG_SOURCE Source,
+  IN UINT32          LineIndex,
+  IN INT32           MaxWidth,
+  IN UINT32          FontPx,
+  IN INT32           LineH,
+  IN INT32           WrapLineGap
+  )
+{
+  CHAR8          LineBuf[512];
+  PABL_LOG_LEVEL Lvl = PABL_LOG_LVL_INFO;
+  BOOLEAN        Bold;
+  INT32          H;
+
+  if (!PablLogReaderGetLine (Source, LineIndex, LineBuf,
+                             sizeof (LineBuf), &Lvl)) {
+    return LineH;
+  }
+  Bold = (Lvl == PABL_LOG_LVL_ERR);
+  if ((INT32)PablCanvasMeasureText (LineBuf, FontPx, Bold) <= MaxWidth) {
+    return LineH;
+  }
+  H = PablCanvasDrawTextWrapped (
+      NULL, 0, 0, MaxWidth, 0,
+      LineBuf, FontPx, Bold, PablRgb (0, 0, 0), WrapLineGap, TRUE);
+  return (H > LineH) ? H : LineH;
+}
+
 STATIC EFI_STATUS
 RenderLogsPageCanvas (VOID)
 {
@@ -1135,7 +1167,8 @@ RenderLogsPageCanvas (VOID)
   UINT32          LineCount;
   UINT32          FontPx;
   INT32           LineH;
-  INT32           LineGap;
+  INT32           EntryGap;
+  INT32           WrapLineGap;
   INT32           ContentX;
   INT32           ContentW;
   INT32           TopY;
@@ -1145,11 +1178,13 @@ RenderLogsPageCanvas (VOID)
   INT32           LogBoxY;
   INT32           LogBoxH;
   INT32           InnerPad;
-  INT32           MaxVisible;
+  INT32           LogTextW;
+  INT32           LogAvailH;
+  UINT32          TailStartLine = 0U;
   UINT32          StartLine;
   UINT32          EndLine;
   CHAR8           BadgeBuf[64];
-  CHAR8           LineBuf[256];
+  CHAR8           LineBuf[512];
   UINT32          i;
 
   PablLogReaderRefresh (mLogSource, NULL);
@@ -1175,22 +1210,14 @@ RenderLogsPageCanvas (VOID)
     FontPx = 14U;
   }
   LineH = (INT32)PablCanvasLineHeight (FontPx);
-  LineGap = 6;
+  EntryGap = 6;
+  WrapLineGap = 2;
 
   HintH = LineH + 26;
   HintY = BottomLimitY - HintH;
 
-  /* Estimate header height matching PablCanvasDrawBreedHeader without drawing twice */
-  {
-    INT32 LogoSize = (INT32)Ctx.FontTitlePx + (INT32)Ctx.FontSloganPx + 18;
-    if (LogoSize < 48) {
-      LogoSize = 48;
-    }
-    if (LogoSize > 128) {
-      LogoSize = 128;
-    }
-    TopY = Ctx.MarginY + LogoSize + 10 + Ctx.BorderThin + 10;
-  }
+  /* Measure exact header height (including wrapped slogan) before computing log range */
+  TopY = PablCanvasMeasureBreedHeaderHeight (&Ctx);
 
   LogBoxY = TopY;
   LogBoxH = (HintY - 8) - LogBoxY;
@@ -1198,33 +1225,71 @@ RenderLogsPageCanvas (VOID)
     LogBoxH = 60;
   }
   InnerPad = 14;
-  MaxVisible = (LogBoxH - (InnerPad * 2)) / (LineH + LineGap);
-  if (MaxVisible < 1) {
-    MaxVisible = 1;
+  LogTextW = ContentW - (InnerPad * 2);
+  LogAvailH = LogBoxH - (InnerPad * 2);
+  if (LogAvailH < LineH) {
+    LogAvailH = LineH;
   }
-  mLogVisibleLines = (UINT32)MaxVisible;
 
   if (LineCount == 0U) {
     StartLine = 0U;
     EndLine = 0U;
     mLogScrollTop = 0U;
+    mLogMaxScrollTop = 0U;
+    mLogVisibleLines = 1U;
     AsciiSPrint (BadgeBuf, sizeof (BadgeBuf), "%a | 0 / 0",
                  PablStr ((mLogSource == PABL_LOG_SRC_PREV)
                               ? STR_GUI_LOGS_PREV
                               : STR_GUI_LOGS_LIVE));
   } else {
-    UINT32 MaxTop = (LineCount > (UINT32)MaxVisible)
-                        ? (LineCount - (UINT32)MaxVisible)
-                        : 0U;
-    if (mLogTailMode || (mLogScrollTop >= MaxTop)) {
-      mLogScrollTop = MaxTop;
+    INT32  UsedH = 0;
+    UINT32 BackIdx = LineCount;
+
+    TailStartLine = LineCount - 1U;
+    while (BackIdx > 0U) {
+      INT32 H;
+      INT32 Needed;
+      BackIdx--;
+      H = MeasureConsoleLogLineHeight (mLogSource, BackIdx, LogTextW,
+                                       FontPx, LineH, WrapLineGap);
+      Needed = (UsedH == 0) ? H : (EntryGap + H);
+      if ((UsedH > 0) && ((UsedH + Needed) > LogAvailH)) {
+        break;
+      }
+      UsedH += Needed;
+      TailStartLine = BackIdx;
+      if (UsedH >= LogAvailH) {
+        break;
+      }
+    }
+    mLogMaxScrollTop = TailStartLine;
+
+    if (mLogTailMode || (mLogScrollTop >= TailStartLine)) {
+      mLogScrollTop = TailStartLine;
       mLogTailMode = TRUE;
     }
+
     StartLine = mLogScrollTop;
-    EndLine = StartLine + (UINT32)MaxVisible;
-    if (EndLine > LineCount) {
-      EndLine = LineCount;
+    EndLine = StartLine;
+    UsedH = 0;
+    for (i = StartLine; i < LineCount; i++) {
+      INT32 H = MeasureConsoleLogLineHeight (mLogSource, i, LogTextW,
+                                             FontPx, LineH, WrapLineGap);
+      INT32 Needed = (UsedH == 0) ? H : (EntryGap + H);
+      if ((UsedH > 0) && ((UsedH + Needed) > LogAvailH)) {
+        break;
+      }
+      UsedH += Needed;
+      EndLine = i + 1U;
+      if (UsedH >= LogAvailH) {
+        break;
+      }
     }
+    if (EndLine <= StartLine) {
+      EndLine = StartLine + 1U;
+    }
+    mLogVisibleLines = EndLine - StartLine;
+
     if (mLogTailMode) {
       AsciiSPrint (BadgeBuf, sizeof (BadgeBuf), "%a | %a %u-%u/%u",
                    PablStr ((mLogSource == PABL_LOG_SRC_PREV)
@@ -1249,13 +1314,17 @@ RenderLogsPageCanvas (VOID)
   if (LogBoxH < 60) {
     LogBoxH = 60;
   }
+  LogAvailH = LogBoxH - (InnerPad * 2);
+  if (LogAvailH < LineH) {
+    LogAvailH = LineH;
+  }
 
   /* Main log card */
   PablCanvasDrawBox (&Ctx, ContentX, LogBoxY, ContentW, LogBoxH,
                      Ctx.Theme.CardBg, Ctx.Theme.BorderStrong, Ctx.BorderThin);
 
   PablCanvasSetClip (&Ctx, ContentX + InnerPad, LogBoxY + InnerPad,
-                     ContentW - (InnerPad * 2), LogBoxH - (InnerPad * 2));
+                     LogTextW, LogAvailH);
 
   if (LineCount == 0U) {
     PablCanvasDrawTextCentered (&Ctx, ContentX, LogBoxY, ContentW, LogBoxH,
@@ -1263,11 +1332,17 @@ RenderLogsPageCanvas (VOID)
                                 Ctx.FontBodyPx, FALSE, Ctx.Theme.TextMuted);
   } else {
     INT32 CurY = LogBoxY + InnerPad;
+    INT32 MaxY = LogBoxY + InnerPad + LogAvailH;
     for (i = StartLine; i < EndLine; i++) {
       PABL_LOG_LEVEL                Lvl = PABL_LOG_LVL_INFO;
       EFI_GRAPHICS_OUTPUT_BLT_PIXEL Col = Ctx.Theme.TextPrimary;
       BOOLEAN                       Bold = FALSE;
+      INT32                         RemH = MaxY - CurY;
+      INT32                         DrawnH;
 
+      if (RemH < LineH) {
+        break;
+      }
       if (!PablLogReaderGetLine (mLogSource, i, LineBuf, sizeof (LineBuf), &Lvl)) {
         continue;
       }
@@ -1282,27 +1357,34 @@ RenderLogsPageCanvas (VOID)
         Col = Ctx.Theme.TextMuted;
       }
 
-      PablCanvasDrawTextEllipsis (&Ctx, ContentX + InnerPad, CurY,
-                                  ContentW - (InnerPad * 2),
-                                  LineBuf, FontPx, Bold, Col);
-      CurY += LineH + LineGap;
+      DrawnH = PablCanvasDrawTextWrapped (
+          &Ctx, ContentX + InnerPad, CurY, LogTextW, RemH,
+          LineBuf, FontPx, Bold, Col, WrapLineGap, FALSE);
+      if (DrawnH < LineH) {
+        DrawnH = LineH;
+      }
+      CurY += DrawnH + EntryGap;
     }
   }
 
   PablCanvasResetClip (&Ctx);
 
   /* Right-edge scrollbar indicator when log exceeds viewport */
-  if (LineCount > (UINT32)MaxVisible) {
+  if ((LineCount > 0U) && (TailStartLine > 0U)) {
+    INT32 VisibleCount = (INT32)(EndLine - StartLine);
     INT32 TrackX = ContentX + ContentW - 8;
     INT32 TrackY = LogBoxY + 4;
     INT32 TrackH = LogBoxH - 8;
-    INT32 ThumbH = (TrackH * MaxVisible) / (INT32)LineCount;
+    INT32 ThumbH = (TrackH * VisibleCount) / (INT32)LineCount;
     INT32 ThumbY;
     if (ThumbH < 18) {
       ThumbH = 18;
     }
+    if (ThumbH > TrackH) {
+      ThumbH = TrackH;
+    }
     ThumbY = TrackY + (((TrackH - ThumbH) * (INT32)StartLine) /
-                       (INT32)(LineCount - (UINT32)MaxVisible));
+                       (INT32)TailStartLine);
     PablCanvasFillRect (&Ctx, TrackX, TrackY, 4, TrackH, Ctx.Theme.BorderSubtle);
     PablCanvasFillRect (&Ctx, TrackX, ThumbY, 4, ThumbH, Ctx.Theme.SemanticInfo);
   }
@@ -1527,7 +1609,11 @@ ConsoleOnLogScroll (
 
   PablLogReaderRefresh (mLogSource, NULL);
   LineCount = PablLogReaderGetLineCount (mLogSource);
-  MaxTop = (LineCount > mLogVisibleLines) ? (LineCount - mLogVisibleLines) : 0U;
+  MaxTop = (mLogMaxScrollTop < LineCount)
+               ? mLogMaxScrollTop
+               : ((LineCount > mLogVisibleLines)
+                      ? (LineCount - mLogVisibleLines)
+                      : 0U);
 
   if (ToTail) {
     mLogScrollTop = MaxTop;
@@ -1535,9 +1621,16 @@ ConsoleOnLogScroll (
   } else {
     INT32 BaseTop = mLogTailMode ? (INT32)MaxTop : (INT32)mLogScrollTop;
     INT32 Step = DeltaLines;
-    if (Step == 0) {
-      Step = 0;
+    INT32 MaxStep = (mLogVisibleLines > 1U)
+                        ? (INT32)(mLogVisibleLines - 1U)
+                        : 1;
+
+    if (Step > MaxStep) {
+      Step = MaxStep;
+    } else if (Step < -MaxStep) {
+      Step = -MaxStep;
     }
+
     NewTop = BaseTop + Step;
     if (NewTop < 0) {
       NewTop = 0;

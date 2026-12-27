@@ -19,6 +19,7 @@
 | `sm8750/xiaomi-haotian` | Xiaomi 15 Pro（haotian / O2） | SM8750 | ✅ |
 | `sm8750/xiaomi-dada` | Xiaomi 15（dada / O3） | SM8750 | ✅ |
 | `sm8750/xiaomi-warsaw` | Redmi K90 Ultra（warsaw / M332BF） | SM8750 | ✅ |
+| `sm8750/xiaomi-annibale` | Redmi K90（annibale / P11） | SM8750 | ⌛️ |
 | `sm8475/xiaomi-mayfly` | Xiaomi 12S（mayfly / L3S，非 NO_AVB / AVB2 透传参考实现） | SM8475 | ✅ |
 
 ✅：完整支持；⌛️：验证中；❌：不支持

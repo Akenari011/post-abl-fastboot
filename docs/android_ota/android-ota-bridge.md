@@ -107,7 +107,11 @@ bash android_ota/build_module.sh
 /data/adb/modules/pabl_ota_bridge/bin/pabld verify-boot /dev/block/by-name/boot_b
 ```
 
-- 动态模块描述：`pabld` 自动原子更新 `module.prop` 的 `description=`（如 `[Status: Baseline ✅ | Pinned ✅ | VBHash ✅]`，`VBHash ✅` 要求 `misc+0x3000` 当前槽 `chain_ok=1` 且与运行态 `ro.boot.vbmeta.digest` / `ro.boot.veritymode` 一致；存在高于当前版本的更新提示时附加 `Available FW ⬆️`）。
+- 动态模块描述：`pabld` 自动原子更新 `module.prop` 的 `description=`（如 `[Status: Baseline ✅ | Pinned ✅ | VBHash ✅]`，`VBHash ✅` 要求 `misc+0x3000` 当前槽 `chain_ok=1`、未置位 `VERIFICATION_DISABLED` 且与运行态非零 `ro.boot.vbmeta.digest` / `ro.boot.veritymode` 一致；存在高于当前版本的更新提示时附加 `Available FW ⬆️`）。
+- 移植与自改 ROM 的 VBHash 手动重建：针对无法走 `update_engine` OTA 且使用 `flags=3` 空壳或篡改 `vbmeta` 的移植/自改 ROM，`pabld` 采用“开机只读检测提醒 + WebUI 手动 One-shot 重建”交互（不自动静默改写物理分区）：
+  - 开机 `BOOT_COMPLETED` 只读检测到活动槽处于 `NO_AVB` 更名布局且存在 `VERIFICATION_DISABLED`、顶层 `AVB0` 损坏或摘要为空时，按槽位与顶层镜像指纹去重发送一次性系统通知，并将模块描述标为 `VBHash ⚠️`。
+  - 用户在 WebUI「VBHash 引导摘要修复」卡片点击一键重建（或执行 `pabld rebuild-vbh --apply`）时，依次校验三道门禁：① 必须处于 `NO_AVB` 零空洞更名布局（若检测到 `vbmeta_a` 存在即 `AVB2` 模式则直接阻断，避免未剥离 `fstab` `avb` 时开启校验导致无法开机）；② 按与 UEFI `ResolveNoAvbOemPublicKey()` 完全一致的优先级锁定当前生效的本机 OEM `AVB0` 公钥（无可用公钥时直接拦截，确保 KeyMint `RotDigest` 与 `/data` FBE 解密不受影响）；③ 保持与 UEFI `SelectNoAvbOsVerAndSpl()` 一致的 `OsVersion` 与 `SecurityPatch` 防回滚水位。
+  - 写盘前自动将原始 `xbmeta_a` / `vbmeta_b` 备份至 `/data/adb/pabl_ota/backups/vbh_rebuild/slot_<a|b>/orig_vbmeta.img`（重复重建不覆盖首次原始备份），纯 C 合成 `flags=0` 且串联现有合法 `flags=0` 子分区的 `AVB0` 镜像写入并回读校验，同步更新 `misc+0x3000`（`"PVH2"`），重启系统后生效；支持随时通过 WebUI 或 `pabld rebuild-vbh --restore` 一键还原原始镜像。
 - 配置文件：`/data/adb/pabl_ota/config.conf`（`pinned_partitions`、`check_oem_pubkey`、`use_pinned_pabl_fb`、`ksud_restore_init_boot`、`ksud_patch_ota`、`ksud_kmi`、`update_manifest_url`、`device_id`）。
 - 日志文件：`/data/adb/pabl_ota/logs/{pabld,service,ksud_patch,ksud_restore}.log`。
 - 状态与镜像：`/data/adb/pabl_ota/work/noavb_vbh.bin`、`/data/adb/pabl_ota/last_migration.txt`、`/data/adb/pabl_ota/last_error.txt`。
@@ -121,7 +125,7 @@ bash android_ota/build_module.sh
 - 支持多语言切换（`i18n.js` 按需加载 `locales/en.js` 与 `locales/zh-CN.js`），启动时经 `pabld webui-init --json` 合并获取状态与配置。
 - 在线刷入 PABL-FB 前段时严格校验设备 `aliases` 匹配与 64 位 SHA-256，由 `pabld fetch-url` 流式下载（绕过 WebView CORS，支持继承反代前缀），先写非活动槽再写活动槽并保留 `0x7FF000` `PABT` 元数据。
 - 本地镜像与插件选择统一使用 `pabld list-dir` 单层浏览弹窗（绕过 FUSE，直读 `/data/media/0`）与 SAF `stage-b64` stdin 流式上传。
-- 支持策略配置、原厂 `init_boot` 影子导出、镜像导入以及插件管理（安装/启停/配置/沙箱 `<iframe srcdoc>` 页面）。
+- 支持策略配置、原厂 `init_boot` 影子导出、镜像导入、移植/自改 ROM 的 VBHash 一键重建与备份还原，以及插件管理（安装/启停/配置/沙箱 `<iframe srcdoc>` 页面）。
 - 首次打开弹出带 10 秒倒计时的非商业许可声明弹窗；顶部提示横幅在 `ksud_restore_init_boot` 开启时显示。
 
 ## WebUI 维护流程与构建门禁

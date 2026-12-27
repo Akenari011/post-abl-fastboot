@@ -60,6 +60,9 @@
   .banner-info { background: #eef6ff; border: 1px solid #4a86c8; padding: 8px 10px; margin-bottom: 10px; display: flex; align-items: flex-start; gap: 10px; }
   .banner-info .banner-body { flex: 1 1 auto; line-height: 1.45; }
   .banner-info .banner-close { flex: 0 0 auto; margin: 0; }
+  .banner-warn { background: #fff8e6; border: 1px solid #d48806; border-left: 4px solid #b50; padding: 8px 10px; margin-bottom: 10px; display: flex; align-items: flex-start; gap: 10px; }
+  .banner-warn .banner-body { flex: 1 1 auto; line-height: 1.45; }
+  .banner-warn .banner-close { flex: 0 0 auto; margin: 0; }
   .license-backdrop { z-index: 10050; background: rgba(0,0,0,0.65); }
   .license-box { max-width: 620px; border: 2px solid #8b1a1a; }
   .license-hdr { background: #fbeaea; border: 1px solid #c97a7a; color: #7a0e0e; }
@@ -94,6 +97,12 @@
   </div>
   <button class="banner-close" onclick="dismissKsuBanner()" data-i18n="banner.dismissBtn">Dismiss</button>
 </div>
+<div id="vbh_warn_banner" class="banner-warn" style="display:none;">
+  <div class="banner-body" data-i18n="vbh.bannerWarn">
+    Detected disabled boot verification or a missing VBHash digest on the active ROM (common on ported or modified ROMs, causing an all-zero attestation hash). You can rebuild it in one click in the VBHash Repair card below.
+  </div>
+  <button class="banner-close" type="button" onclick="scrollToVbhCard()" data-i18n="vbh.bannerJumpBtn">Go to Repair</button>
+</div>
 <div id="env_warn" class="box warn" style="display:none;"></div>
 <div id="msg_bar" class="box" style="display:none;"></div>
 
@@ -107,6 +116,7 @@
     <tr><th data-i18n="sec1.pablSlots">Installed Slots</th><td id="v_slots_pabl">-</td></tr>
     <tr><th data-i18n="sec1.pinnedPabl">PABL-FB Backup</th><td id="v_pinned">-</td></tr>
     <tr><th data-i18n="sec1.primaryBootOs">Default Boot OS</th><td id="v_primary_os">-</td></tr>
+    <tr><th data-i18n="sec1.vbhStatus">VBHash Status</th><td id="v_vbh_state">-</td></tr>
     <tr><th data-i18n="sec1.miscState">Boot Update Notice</th><td id="h_state">-</td></tr>
     <tr><th data-i18n="sec1.hintLatestPabl">Latest PABL-FB</th><td id="h_pabl">-</td></tr>
     <tr><th data-i18n="sec1.hintDismissedCode">Ignored Version</th><td id="h_dismiss">-</td></tr>
@@ -260,6 +270,27 @@
   </div>
 </div>
 
+<div class="box" id="vbh_card">
+  <h2 data-i18n="vbh.title">VBHash Repair (Ported / Modified ROMs)</h2>
+  <div class="row" style="font-size:12px;color:#555;" data-i18n="vbh.desc">
+    For ported or modified ROMs that disable AVB verification (causing an empty or all-zero VBHash), rebuild a valid NO_AVB metadata chain in one click while preserving your OEM Root of Trust key (/data decryption stays intact) and security patch level.
+  </div>
+  <table>
+    <tr><th data-i18n="vbh.rowStatus">Current Status</th><td id="vbh_diag">-</td></tr>
+    <tr><th data-i18n="vbh.rowRotKey">Root of Trust Key</th><td id="vbh_rot_key">-</td></tr>
+    <tr><th data-i18n="vbh.rowOsSpl">OS &amp; Security Patch</th><td id="vbh_os_spl">-</td></tr>
+    <tr><th data-i18n="vbh.rowLiveDigest">Running Digest</th><td id="vbh_live_digest">-</td></tr>
+    <tr><th data-i18n="vbh.rowPreview">Target Chain Digest</th><td id="vbh_preview">-</td></tr>
+    <tr><th data-i18n="vbh.rowBackup">Original Backup</th><td id="vbh_backup">-</td></tr>
+  </table>
+  <div class="row">
+    <button id="btn_vbh_rebuild" type="button" onclick="rebuildVbhOneShot()" disabled data-i18n="vbh.rebuildBtn">Rebuild VBHash</button>
+    <button id="btn_vbh_restore" type="button" onclick="restoreVbhOriginal()" disabled data-i18n="vbh.restoreBtn">Restore Original</button>
+    <button id="btn_vbh_reboot_sys" type="button" onclick="rebootSystemForVbh()" style="display:none;" data-i18n="vbh.rebootSysBtn">Reboot System Now</button>
+    <button id="btn_vbh_refresh" type="button" onclick="loadVbhStatus(true)" data-i18n="vbh.refreshBtn">Re-check</button>
+  </div>
+</div>
+
 <div class="box">
   <h2 data-i18n="plugins.title">Plugins &amp; Event Hooks</h2>
   <div class="row" style="font-size:12px;color:#555;" data-i18n="plugins.desc">Manage built-in and custom event plugins installed in this module or user data directory.</div>
@@ -384,6 +415,8 @@ var gLicenseNotice = {
 };
 var gState = null;
 var gConfig = null;
+var gVbh = null;
+var gVbhBusy = false;
 var gRemotePabl = null;
 var gRemoteData = null;
 var gFlashing = false;
@@ -1217,6 +1250,7 @@ function selectFileFromBrowser(fullPath) {
 
 function renderDynamicUi() {
   renderKsuBanner();
+  renderVbhStatus();
   renderLicenseNoticeModal();
   renderEnvWarn();
   renderMsgBar();
@@ -2093,6 +2127,250 @@ async function loadState() {
   }
 }
 
+function scrollToVbhCard() {
+  var el = document.getElementById("vbh_card");
+  if (el && typeof el.scrollIntoView === "function") {
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
+function formatVbhDiagnosis(v) {
+  if (!v) return { text: "-", cls: "" };
+  if (v.unsupported) {
+    return { text: t("vbh.statusNeedRebootModule"), cls: "warn" };
+  }
+  if (!v.eligible) {
+    if (v.block_code === "avb2_mode") return { text: t("vbh.blockAvb2"), cls: "" };
+    if (v.block_code === "legacy_hole_gpt") return { text: t("vbh.blockLegacyGpt"), cls: "warn" };
+    if (v.block_code === "no_oem_pubkey") return { text: t("vbh.blockNoPubkey"), cls: "err" };
+    return { text: t("vbh.blockOther", { reason: v.block_reason || v.block_code || t("val.unknown") }), cls: "warn" };
+  }
+  var dc = v.diagnose_code || "";
+  if (dc === "stock_ok") return { text: t("vbh.diagStockOk"), cls: "ok" };
+  if (dc === "synthesized_ok") return { text: t("vbh.diagSynthOk"), cls: "ok" };
+  if (dc === "reboot_pending") return { text: t("vbh.diagRebootPending"), cls: "warn" };
+  if (dc === "ver_disabled") {
+    var fhex = Number(v.current_top_flags || 0).toString(16);
+    return { text: t("vbh.diagVerDisabled", { flags: fhex }), cls: "warn" };
+  }
+  if (dc === "top_invalid") return { text: t("vbh.diagTopInvalid"), cls: "warn" };
+  if (dc === "chain_broken") return { text: t("vbh.diagChainBroken"), cls: "warn" };
+  return { text: t("vbh.diagDigestMissing"), cls: "warn" };
+}
+
+function renderVbhStatus() {
+  var banner = document.getElementById("vbh_warn_banner");
+  var sec1Cell = document.getElementById("v_vbh_state");
+  var diagEl = document.getElementById("vbh_diag");
+  var rotEl = document.getElementById("vbh_rot_key");
+  var osEl = document.getElementById("vbh_os_spl");
+  var liveEl = document.getElementById("vbh_live_digest");
+  var prevEl = document.getElementById("vbh_preview");
+  var bakEl = document.getElementById("vbh_backup");
+  var btnReb = document.getElementById("btn_vbh_rebuild");
+  var btnRes = document.getElementById("btn_vbh_restore");
+  var btnSys = document.getElementById("btn_vbh_reboot_sys");
+  var btnRef = document.getElementById("btn_vbh_refresh");
+
+  var showWarnBanner = !!(gVbh && !gVbh.unsupported && gVbh.eligible && gVbh.needs_rebuild);
+  if (banner) {
+    banner.style.display = showWarnBanner ? "flex" : "none";
+  }
+
+  var diag = formatVbhDiagnosis(gVbh);
+  if (sec1Cell) {
+    sec1Cell.className = diag.cls;
+    sec1Cell.textContent = diag.text;
+  }
+  if (diagEl) {
+    diagEl.className = diag.cls;
+    diagEl.textContent = diag.text;
+  }
+
+  if (!gVbh || gVbh.unsupported) {
+    if (rotEl) rotEl.textContent = "-";
+    if (osEl) osEl.textContent = "-";
+    if (liveEl) { liveEl.className = ""; liveEl.textContent = "-"; }
+    if (prevEl) prevEl.textContent = "-";
+    if (bakEl) bakEl.textContent = "-";
+    if (btnReb) btnReb.disabled = true;
+    if (btnRes) btnRes.disabled = true;
+    if (btnSys) btnSys.style.display = "none";
+    if (btnRef) btnRef.disabled = gVbhBusy || gRebooting;
+    return;
+  }
+
+  if (rotEl) {
+    rotEl.textContent = gVbh.rot_locked
+      ? t("vbh.rotKeyFmt", {
+          source: gVbh.oem_pk_source || "-",
+          len: gVbh.oem_pk_len || 0,
+          sha: (gVbh.oem_pk_sha256 || "").slice(0, 16)
+        })
+      : "-";
+  }
+  if (osEl) {
+    osEl.textContent = (gVbh.os_version || gVbh.security_patch)
+      ? ((gVbh.os_version || "-") + " / " + (gVbh.security_patch || "-"))
+      : "-";
+  }
+  if (liveEl) {
+    var hasLive = !!(gVbh.live_digest && /[1-9a-fA-F]/.test(gVbh.live_digest));
+    liveEl.className = hasLive ? "ok" : (gVbh.eligible ? "warn" : "");
+    liveEl.textContent = hasLive ? gVbh.live_digest : t("vbh.liveEmpty");
+  }
+  if (prevEl) {
+    prevEl.textContent = (gVbh.eligible && gVbh.cmdline_digest)
+      ? t("vbh.previewFmt", {
+          sha: gVbh.cmdline_digest,
+          slices: gVbh.slice_count || 1,
+          size: gVbh.total_vbmeta_size || 0
+        })
+      : "-";
+  }
+  if (bakEl) {
+    bakEl.textContent = gVbh.backup_available
+      ? t("vbh.backupReadyFmt", { sha: (gVbh.backup_orig_sha256 || "").slice(0, 16) })
+      : t("vbh.backupNone");
+  }
+
+  var lock = gVbhBusy || gFlashing || gRebooting;
+  var canRebuild = !!(gVbh.eligible && (gVbh.needs_rebuild || gVbh.already_synthesized));
+  var canRestore = !!(gVbh.eligible && gVbh.backup_available);
+  if (btnReb) btnReb.disabled = lock || !canRebuild;
+  if (btnRes) btnRes.disabled = lock || !canRestore;
+  if (btnRef) btnRef.disabled = lock;
+  if (btnSys) {
+    btnSys.style.display = gVbh.reboot_pending ? "inline-block" : "none";
+    btnSys.disabled = lock;
+  }
+}
+
+async function loadVbhStatus(showFeedback) {
+  if (showFeedback) {
+    setMsgKey("vbh.msgChecking", null, "");
+  }
+  try {
+    var raw = await runPabld("rebuild-vbh --dry-run --json");
+    gVbh = JSON.parse(raw);
+    renderVbhStatus();
+    if (showFeedback) {
+      var diag = formatVbhDiagnosis(gVbh);
+      setMsg(diag.text, diag.cls);
+    }
+  } catch (e) {
+    var msg = (e && e.message) ? e.message : String(e);
+    if (msg.indexOf("Unknown subcommand") !== -1) {
+      gVbh = { unsupported: true };
+      renderVbhStatus();
+    } else if (showFeedback) {
+      setMsgKey("vbh.msgRebuildFailed", { error: msg }, "err");
+    }
+  }
+}
+
+async function promptRebootSystemNow(confirmText) {
+  if (!confirm(confirmText)) return;
+  gRebooting = true;
+  renderVbhStatus();
+  setFlashBusy(gFlashing);
+  setMsgKey("vbh.msgRebootingSystem", null, "warn");
+  try {
+    await runPabld("reboot-system");
+  } catch (e) {
+    gRebooting = false;
+    renderVbhStatus();
+    setFlashBusy(gFlashing);
+    setMsgKey("vbh.msgRebootSystemFailed", { error: e.message }, "err");
+  }
+}
+
+async function rebootSystemForVbh() {
+  if (gVbhBusy || gFlashing || gRebooting) return;
+  await promptRebootSystemNow(t("vbh.confirmRebootSystem"));
+}
+
+async function rebuildVbhOneShot() {
+  if (gVbhBusy || gFlashing || gRebooting) return;
+  gVbhBusy = true;
+  renderVbhStatus();
+  setMsgKey("vbh.msgChecking", null, "");
+  try {
+    var dryRaw = await runPabld("rebuild-vbh --dry-run --json");
+    var plan = JSON.parse(dryRaw);
+    gVbh = plan;
+    renderVbhStatus();
+    if (!plan.eligible || plan.diagnose_code === "stock_ok") {
+      var d = formatVbhDiagnosis(plan);
+      setMsg(d.text, d.cls || "warn");
+      return;
+    }
+    var ok = confirm(t("vbh.confirmRebuild", {
+      slot: plan.slot || t("val.active"),
+      part: plan.target_partition || "xbmeta_a",
+      pkSrc: plan.oem_pk_source || "-",
+      pkSha: (plan.oem_pk_sha256 || "").slice(0, 16),
+      os: plan.os_version || "-",
+      spl: plan.security_patch || "-",
+      vbh: (plan.cmdline_digest || "").slice(0, 24) + "...",
+      slices: plan.slice_count || 1
+    }));
+    if (!ok) {
+      renderMsgBar();
+      return;
+    }
+    setMsgKey("vbh.msgRebuilding", null, "warn");
+    var applyArgs = "rebuild-vbh --apply --json" + (plan.already_synthesized ? " --force" : "");
+    var outRaw = await runPabld(applyArgs);
+    var res = JSON.parse(outRaw);
+    gVbh = res;
+    renderVbhStatus();
+    await loadState();
+    if (gStatusState === "loaded") {
+      await refreshStatus();
+    }
+    setMsgKey("vbh.msgRebuildOk", null, "ok");
+    gVbhBusy = false;
+    renderVbhStatus();
+    await promptRebootSystemNow(t("vbh.confirmRebootAfterRebuild"));
+    return;
+  } catch (e) {
+    setMsgKey("vbh.msgRebuildFailed", { error: e.message }, "err");
+  } finally {
+    gVbhBusy = false;
+    renderVbhStatus();
+  }
+}
+
+async function restoreVbhOriginal() {
+  if (gVbhBusy || gFlashing || gRebooting || !gVbh || !gVbh.backup_available) return;
+  if (!confirm(t("vbh.confirmRestore", {
+    slot: gVbh.slot || t("val.active"),
+    part: gVbh.target_partition || "xbmeta_a",
+    sha: (gVbh.backup_orig_sha256 || "").slice(0, 16)
+  }))) {
+    return;
+  }
+  gVbhBusy = true;
+  renderVbhStatus();
+  setMsgKey("vbh.msgRestoring", null, "warn");
+  try {
+    var outRaw = await runPabld("rebuild-vbh --restore --json");
+    gVbh = JSON.parse(outRaw);
+    renderVbhStatus();
+    await loadState();
+    if (gStatusState === "loaded") {
+      await refreshStatus();
+    }
+    setMsgKey("vbh.msgRestoreOk", null, "ok");
+  } catch (e) {
+    setMsgKey("vbh.msgRestoreFailed", { error: e.message }, "err");
+  } finally {
+    gVbhBusy = false;
+    renderVbhStatus();
+  }
+}
+
 function loadInitialData() {
   if (gInitPromise) return gInitPromise;
   setInitLoadingUi(true);
@@ -2115,10 +2393,10 @@ function loadInitialData() {
       } catch (e2) {
         setMsgKey("msg.loadFailed", { error: e2.message }, "err");
       }
-    } finally {
-      gInitPromise = null;
-      setInitLoadingUi(false);
     }
+    await loadVbhStatus(false);
+    gInitPromise = null;
+    setInitLoadingUi(false);
   })();
   return gInitPromise;
 }

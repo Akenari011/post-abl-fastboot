@@ -1845,3 +1845,32 @@ int pabld_cmd_reboot_pabl(int argc, char **argv)
     }
     return 0;
 }
+
+int pabld_cmd_reboot_system(int argc, char **argv)
+{
+    int no_reboot = 0;
+    for (int i = 2; i < argc; i++) {
+        if (strcmp(argv[i], "--no-reboot") == 0) {
+            no_reboot = 1;
+        } else {
+            fprintf(stderr, "Usage: %s reboot-system [--no-reboot]\n", argv[0]);
+            return 1;
+        }
+    }
+
+    if (no_reboot) {
+        printf("OK: system reboot skipped (--no-reboot)\n");
+        return 0;
+    }
+
+    pabld_log_msg("INFO", "Triggering normal Android system reboot via reboot-system");
+    printf("OK: rebooting system...\n");
+    fflush(stdout);
+
+    char err[256] = {0};
+    if (trigger_android_reboot(err, sizeof(err)) != 0) {
+        fprintf(stderr, "reboot-system: reboot failed: %s\n", err);
+        return 1;
+    }
+    return 0;
+}

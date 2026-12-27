@@ -428,10 +428,60 @@ static void test_standard_libavb_chain_and_modes(void)
     unlink(p_top512); unlink(p_verdis); unlink(p_bad_rec);
 }
 
+static void test_synthesized_vbmeta_builder(void)
+{
+    uint8_t pk_oem[1032], pk_dtbo[520];
+    memset(pk_oem, 0xA5, sizeof(pk_oem));
+    memset(pk_dtbo, 0x3C, sizeof(pk_dtbo));
+
+    char os_buf[32], spl_buf[32];
+    uint32_t os_v = (16U << 14) | (1U << 7) | 2U;
+    uint32_t spl_v = (5U << 11) | ((2026U - 2000U) << 4) | 11U;
+    CHECK(pabl_avb_format_os_version(os_v, os_buf, sizeof(os_buf)) == 0);
+    CHECK(strcmp(os_buf, "16.1.2") == 0);
+    CHECK(pabl_avb_format_sec_patch(spl_v, spl_buf, sizeof(spl_buf)) == 0);
+    CHECK(strcmp(spl_buf, "2026-11-05") == 0);
+
+    pabl_avb_synth_chain_item_t chain;
+    memset(&chain, 0, sizeof(chain));
+    snprintf(chain.part_name, sizeof(chain.part_name), "dtbo");
+    chain.rollback_index_location = 1U;
+    chain.flags = 0U;
+    chain.pk = pk_dtbo;
+    chain.pk_len = sizeof(pk_dtbo);
+
+    uint8_t synth[8192];
+    size_t synth_len = 0U;
+    char err[256] = {0};
+    const char *boot_hdr_hex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    CHECK(pabl_avb_build_synthesized_vbmeta(PABL_AVB_ALG_SHA256_RSA4096,
+                                            pk_oem, sizeof(pk_oem),
+                                            os_v, spl_v, boot_hdr_hex,
+                                            &chain, 1U,
+                                            synth, sizeof(synth), &synth_len,
+                                            err, sizeof(err)) == 0);
+    CHECK(synth_len >= 256U && (synth_len & 63U) == 0U);
+    CHECK(pabl_avb_is_synthesized_vbmeta(synth, synth_len) == 1);
+
+    uint8_t ext_pk[2048];
+    size_t ext_len = 0U;
+    uint32_t ext_alg = 0U;
+    CHECK(pabl_avb_extract_pubkey(synth, synth_len, ext_pk, sizeof(ext_pk), &ext_len, &ext_alg) == 0);
+    CHECK(ext_len == sizeof(pk_oem) && ext_alg == PABL_AVB_ALG_SHA256_RSA4096);
+    CHECK(memcmp(ext_pk, pk_oem, sizeof(pk_oem)) == 0);
+
+    /* Non-synthesized stock slice returns 0 */
+    uint8_t stock_vbm[4096];
+    size_t stock_len = build_signed_vbmeta(stock_vbm, PABL_AVB_ALG_SHA256_RSA4096,
+                                           0U, pk_oem, sizeof(pk_oem), NULL, 0U);
+    CHECK(pabl_avb_is_synthesized_vbmeta(stock_vbm, stock_len) == 0);
+}
+
 int main(void)
 {
     test_sha512_and_store_records();
     test_standard_libavb_chain_and_modes();
+    test_synthesized_vbmeta_builder();
     if (failures) {
         fprintf(stderr, "%d VBH capture test(s) failed\n", failures);
         return 1;

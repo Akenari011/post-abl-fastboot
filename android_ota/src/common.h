@@ -51,6 +51,8 @@ extern "C" {
 #define PABL_PINNED_DIR             "/data/adb/pabl_ota/pinned"
 #define PABL_STOCK_DIR              "/data/adb/pabl_ota/stock"
 #define PABL_WORK_DIR               "/data/adb/pabl_ota/work"
+#define PABL_VBH_BACKUP_DIR         "/data/adb/pabl_ota/backups/vbh_rebuild"
+#define PABL_VBH_NOTIFY_STATE_PATH  "/data/adb/pabl_ota/work/vbh_rebuild_notified.state"
 #define PABL_STAGE_TMP_PATH         "/data/adb/pabl_ota/work/pabl_stage.img.tmp"
 #define PABL_STAGE_IMG_PATH         "/data/adb/pabl_ota/work/pabl_stage.img"
 #define PABL_IMPORT_STAGE_TMP_PATH  "/data/adb/pabl_ota/work/import_stage.img.tmp"

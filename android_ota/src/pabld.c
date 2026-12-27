@@ -21,11 +21,12 @@ static void print_usage(const char *prog)
             "cleanup-preinit-mounts|notify-boot-completed|migrate-gpt [--dry-run|--apply] ...|ota-check ...|stop-daemon ...|wait-ready ...|"
             "capture-pinned [--force]|capture-vbh --slot active|a|b --vbmeta <img> --boot <img> [--recovery <img>] [--vbmeta-system <img>]|"
             "compute-vbh [--slot active|a|b|ab] [--json]|sync-vbh [--slot active|a|b|ab] [--force] [--json]|"
+            "rebuild-vbh [--dry-run|--apply|--restore] [--force] [--slot active|a|b] [--json]|"
             "update-prop|clear-error|verify-boot <path>|"
             "init-baseline ...|restore-init-boot [--force] [--no-reload]|"
             "config-get [--json]|config-set ...|config-set-url <url>|webui-init [--json]|"
             "update-hint-get|update-hint-set|update-hint-dismiss|update-hint-clear|"
-            "sync-rtc-anchor [--force]|reboot-pabl [--no-reboot] [--force]|"
+            "sync-rtc-anchor [--force]|reboot-pabl [--no-reboot] [--force]|reboot-system [--no-reboot]|"
             "list-dir [--json] [--all] [path]|stage-b64 ...|flash-pabl <img_path>|"
             "fetch-url <url> ...|plugins ...|report ...|heartbeat ...|shadow-add ...|"
             "plugin-meta ...|block-backup ...|block-write ...|block-exec-rw ...>\n",
@@ -59,6 +60,7 @@ int main(int argc, char **argv)
     if (strcmp(sub, "capture-vbh") == 0) return pabld_cmd_capture_vbh(argc, argv);
     if (strcmp(sub, "compute-vbh") == 0) return pabld_cmd_compute_vbh(argc, argv);
     if (strcmp(sub, "sync-vbh") == 0) return pabld_cmd_sync_vbh(argc, argv);
+    if (strcmp(sub, "rebuild-vbh") == 0) return pabld_cmd_rebuild_vbh(argc, argv);
     if (strcmp(sub, "update-prop") == 0) {
         pabld_ensure_dirs();
         pabld_update_module_prop_description(NULL);
@@ -102,6 +104,7 @@ int main(int argc, char **argv)
     if (strcmp(sub, "update-hint-clear") == 0) return pabld_cmd_update_hint_clear(argc, argv);
     if (strcmp(sub, "sync-rtc-anchor") == 0) return pabld_cmd_sync_rtc_anchor(argc, argv);
     if (strcmp(sub, "reboot-pabl") == 0) return pabld_cmd_reboot_pabl(argc, argv);
+    if (strcmp(sub, "reboot-system") == 0) return pabld_cmd_reboot_system(argc, argv);
     if (strcmp(sub, "config-set-url") == 0 && argc >= 3) return pabld_cmd_config_set_url(argv[2]);
     if (strcmp(sub, "stage-b64") == 0) return pabld_cmd_stage_b64(argc, argv);
     if (strcmp(sub, "flash-pabl") == 0) return pabld_cmd_flash_pabl(argc, argv);

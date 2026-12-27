@@ -14,6 +14,11 @@ extern "C" {
 
 #define PABL_AVB_VBMETA_HEADER_SIZE 256U
 #define PABL_AVB_VBMETA_MAX_SIZE    65536U
+#define PABL_AVB_MAX_OEM_PK_SIZE    2048U
+
+#define PABL_SYNTH_VBH_PROP_KEY     "com.pabl_fb.vbh.mode"
+#define PABL_SYNTH_VBH_PROP_VAL     "synthesized"
+#define PABL_SYNTH_BOOT_HDR_PROP    "com.pabl_fb.boot.hdr_sha256"
 
 typedef struct {
     uint32_t req_major;
@@ -54,7 +59,16 @@ typedef struct {
     pabl_noavb_slice_info_t     slices[PABL_NO_AVB_VBH_MAX_SLICES];
     int                         all_chain_keys_match;
     int                         all_hashes_ok;
+    int                         is_synthesized;
 } pabl_noavb_vbh_detail_t;
+
+typedef struct {
+    char           part_name[PABL_NO_AVB_VBH_SLICE_NAME_LEN];
+    uint32_t       rollback_index_location;
+    uint32_t       flags;
+    const uint8_t *pk;
+    uint32_t       pk_len;
+} pabl_avb_synth_chain_item_t;
 
 /* Callback to read an AVB0 slice for (part_name, slot_suffix).
  * - When is_top_vbmeta != 0, part_name is "vbmeta" and expected_pk is NULL.
@@ -90,6 +104,25 @@ int pabl_avb_verify_vbmeta_hash(const uint8_t *buf, size_t len,
 
 int pabl_avb_vbmeta_matches_pk(const uint8_t *buf, size_t len,
                                const uint8_t *expected_pk, size_t expected_pk_len);
+
+int pabl_avb_extract_pubkey(const uint8_t *buf, size_t len,
+                            uint8_t *out_pk, size_t max_pk,
+                            size_t *out_pk_len, uint32_t *out_alg_type);
+
+int pabl_avb_is_synthesized_vbmeta(const uint8_t *buf, size_t len);
+
+int pabl_avb_format_os_version(uint32_t os_ver, char *out, size_t out_sz);
+int pabl_avb_format_sec_patch(uint32_t spl, char *out, size_t out_sz);
+
+int pabl_avb_build_synthesized_vbmeta(uint32_t algorithm_type,
+                                      const uint8_t *oem_pk, size_t oem_pk_len,
+                                      uint32_t os_ver, uint32_t spl,
+                                      const char *boot_hdr_sha256_hex,
+                                      const pabl_avb_synth_chain_item_t *chains,
+                                      size_t chain_count,
+                                      uint8_t *out_buf, size_t max_buf,
+                                      size_t *out_len,
+                                      char *err, size_t err_sz);
 
 int pabl_avb_extract_vbmeta_from_fd(int fd, int look_for_footer,
                                     uint8_t *out_buf, size_t max_buf,

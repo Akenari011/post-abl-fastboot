@@ -415,6 +415,31 @@ static void *client_thread(void *arg)
                 pabld_log_msg("INFO", "Queued boot notification: LUN4 GPT migration completed");
             }
             int active_slot = pabld_ota_get_active_slot();
+            if (layout == PABL_GPT_LAYOUT_RENAMED && (active_slot == 0 || active_slot == 1)) {
+                pabl_vbh_rebuild_info_t vinfo;
+                if (pabld_inspect_vbh_rebuild(active_slot, NULL, NULL, NULL, NULL,
+                                              &vinfo, NULL, 0, NULL) == 0 &&
+                    vinfo.eligible && vinfo.needs_rebuild) {
+                    char top_hex[65];
+                    pabl_sha256_hex(vinfo.current_top_sha256, top_hex);
+                    char cur_fp[160], prev_fp[160] = {0};
+                    snprintf(cur_fp, sizeof(cur_fp), "%s:%s:%s",
+                             pabld_slot_suffix(active_slot), vinfo.diagnose_code, top_hex);
+                    (void)pabld_read_trimmed_line_file(PABL_VBH_NOTIFY_STATE_PATH,
+                                                       prev_fp, sizeof(prev_fp));
+                    if (strcmp(cur_fp, prev_fp) != 0) {
+                        (void)pabld_write_kv_meta(PABL_VBH_NOTIFY_STATE_PATH, "%s\n", cur_fp);
+                        (void)pabl_send_shell_notification_async(
+                            "PABL-FB VBHash Notice",
+                            "Active ROM disabled AVB or lacks a valid VBHash chain (empty/zero digest). Open PABL-FB OTA Bridge WebUI to rebuild VBHash.",
+                            "pabl_vbh_rebuild",
+                            PABL_NOTIFY_DEFAULT_UID, 0, NULL);
+                        pabld_log_msg("WARN",
+                                      "Queued boot notification: NO_AVB VBHash needs rebuild on slot%s (diagnosis=%s)",
+                                      pabld_slot_suffix(active_slot), vinfo.diagnose_code);
+                    }
+                }
+            }
             const pabl_plugin_paths_t *pp = pabld_plugin_paths();
             pabl_plugin_exec_ctx_t bctx;
             pabld_build_plugin_exec_ctx(&bctx, PABL_EVT_BOOT_COMPLETED, active_slot,

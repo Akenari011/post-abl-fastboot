@@ -38,6 +38,7 @@
 | `pabld compute-vbh [--slot active\|a\|b\|ab] [--json] [--config-file <path>] [--part-dir <dir>] [--stock-dir <dir>] [--lun4-dev <path>]` | 按 AOSP `libavb` 规范只读计算整条 VBMeta 链摘要、切片明细与 `stock/` 回退标记，不写入 `misc`。 |
 | `pabld sync-vbh [--slot active\|a\|b\|ab] [--config-file <path>] [--misc-file <path>] [--part-dir <dir>] [--stock-dir <dir>] [--lun4-dev <path>]` | 计算双槽或指定槽位整链 VBH 并原子更新 `misc+0x3000`（`"PVH2"`）及 `/data/adb/pabl_ota/work/noavb_vbh.bin`。 |
 | `pabld capture-vbh [--slot active\|a\|b] --vbmeta <path> --boot <path> [--recovery <path>] [--vbmeta-system <path>] [--part <name>=<path>] [--misc-file <path>] [--config-file <path>]` | 使用显式给定的未修改原厂镜像文件（其余链式分区自动回退目标槽或 `stock/`）计算并更新指定槽位的 `"PVH2"` 记录。 |
+| `pabld rebuild-vbh [--dry-run\|--apply\|--restore] [--force] [--slot active\|a\|b] [--json] [--part-dir <dir>] [--stock-dir <dir>] [--misc-file <path>] [--backup-dir <dir>]` | 针对使用 `flags=3` 空壳 `vbmeta` 的移植或自改 ROM，在校验 `NO_AVB` 布局、保持本机原厂 OEM RoT 公钥与补丁级别不变的前提下，备份原分区并合成写入 `flags=0` 的合法 `AVB0` 链及 `"PVH2"` 记录（默认 `--dry-run` 只读预检，`--restore` 一键回滚原备份）。 |
 
 ## 刷入、下载与 WebUI 支撑
 
@@ -54,6 +55,7 @@
 | 命令 | 用途 |
 | --- | --- |
 | `pabld reboot-pabl [--no-reboot] [--force] [--misc-file <path>]` | 校验活动槽含有效 PABL-FB（`--force` 跳过）后向 `misc+0x1000` 写入一次性停留标志并重启；`--no-reboot` 仅写标志。 |
+| `pabld reboot-system [--no-reboot]` | 不置位 `misc+0x1000` 停留标志，异步触发常规 Android 系统重启（供 WebUI 重建 VBHash 后一键重启生效使用）。 |
 | `pabld update-hint-get [--json] [--misc-file <path>]` | 读取运行版本、模块版本、双槽 PABL-FB 状态、`pinned/pabl_fb.img` 哈希、`misc+0x1000` 启动标志及 `misc+0x2000` 提示状态。 |
 | `pabld update-hint-set --pabl-code <u32> --pabl-name <str> [--mod-code <u32>] [--mod-name <str>] [--module-upd <0\|1>] [--enabled <0\|1>] [--reset-dismiss] [--misc-file <path>]` | 在 `misc+0x2000` 写入带 IEEE CRC32 校验的更新提示并回读验证（不触碰 BCB、`+0x1000` 与 Virtual A/B 区域）。 |
 | `pabld update-hint-dismiss [--pabl-code <u32>] [--misc-file <path>]` | 记录已忽略版本号，抑制 PABL-FB 重复提示直到出现更高版本。 |

@@ -60,6 +60,7 @@ int pabld_cmd_update_hint_dismiss(int argc, char **argv);
 int pabld_cmd_update_hint_clear(int argc, char **argv);
 int pabld_cmd_sync_rtc_anchor(int argc, char **argv);
 int pabld_cmd_reboot_pabl(int argc, char **argv);
+int pabld_cmd_reboot_system(int argc, char **argv);
 
 #ifdef __cplusplus
 }

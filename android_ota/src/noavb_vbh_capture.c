@@ -250,6 +250,44 @@ int pabl_avb_vbmeta_matches_pk(const uint8_t *buf, size_t len,
     return (memcmp(pk, expected_pk, expected_pk_len) == 0) ? 1 : 0;
 }
 
+int pabl_avb_extract_pubkey(const uint8_t *buf, size_t len,
+                            uint8_t *out_pk, size_t max_pk,
+                            size_t *out_pk_len, uint32_t *out_alg_type)
+{
+    if (out_pk_len) *out_pk_len = 0U;
+    if (out_alg_type) *out_alg_type = 0U;
+    if (!buf || len < PABL_AVB_VBMETA_HEADER_SIZE || memcmp(buf, AVB_VBMETA_MAGIC, 4) != 0) {
+        return -1;
+    }
+    uint64_t auth_sz = read_be64(buf + 12U);
+    uint64_t aux_sz  = read_be64(buf + 20U);
+    uint32_t alg     = read_be32(buf + 28U);
+    uint64_t pk_off  = read_be64(buf + 64U);
+    uint64_t pk_sz   = read_be64(buf + 72U);
+
+    if (auth_sz > (uint64_t)(len - PABL_AVB_VBMETA_HEADER_SIZE)) {
+        return -1;
+    }
+    uint64_t aux_start = (uint64_t)PABL_AVB_VBMETA_HEADER_SIZE + auth_sz;
+    if (aux_start > (uint64_t)len ||
+        aux_sz > ((uint64_t)len - aux_start) ||
+        pk_off > aux_sz ||
+        pk_sz == 0ULL ||
+        pk_sz > (aux_sz - pk_off) ||
+        pk_sz > (uint64_t)PABL_AVB_MAX_OEM_PK_SIZE) {
+        return -1;
+    }
+    if (out_pk) {
+        if (max_pk < (size_t)pk_sz) {
+            return -1;
+        }
+        memcpy(out_pk, buf + aux_start + pk_off, (size_t)pk_sz);
+    }
+    if (out_pk_len) *out_pk_len = (size_t)pk_sz;
+    if (out_alg_type) *out_alg_type = (alg <= PABL_AVB_ALG_MAX) ? alg : 0U;
+    return 0;
+}
+
 static void parse_boot_hdr_os_spl(const uint8_t *hdr_page,
                                   uint32_t *out_os_ver,
                                   uint32_t *out_spl)
@@ -445,8 +483,10 @@ static int parse_sec_patch_prop(const uint8_t *v, size_t vl, uint32_t *out_spl)
 static int inspect_boot_props_in_vbmeta(const uint8_t *vbm, const pabl_avb_vbmeta_hdr_t *hdr,
                                         int *out_saw_os, uint32_t *out_os,
                                         int *out_saw_spl, uint32_t *out_spl,
+                                        int *out_is_synth,
                                         char *err, size_t err_sz)
 {
+    if (out_is_synth) *out_is_synth = 0;
     const uint8_t *aux = vbm + PABL_AVB_VBMETA_HEADER_SIZE + hdr->auth_size;
     size_t pos = (size_t)hdr->desc_offset;
     size_t end = pos + (size_t)hdr->desc_size;
@@ -469,17 +509,22 @@ static int inspect_boot_props_in_vbmeta(const uint8_t *vbm, const pabl_avb_vbmet
                     if (kl == strlen("com.android.build.boot.os_version") &&
                         memcmp(kp, "com.android.build.boot.os_version", (size_t)kl) == 0) {
                         if (out_saw_os) *out_saw_os = 1;
-                        if (parse_os_version_prop(vp, (size_t)vl, out_os) != 0) {
+                        if (out_os && parse_os_version_prop(vp, (size_t)vl, out_os) != 0) {
                             set_vbh_err(err, err_sz, "invalid com.android.build.boot.os_version");
                             return -1;
                         }
                     } else if (kl == strlen("com.android.build.boot.security_patch") &&
                                memcmp(kp, "com.android.build.boot.security_patch", (size_t)kl) == 0) {
                         if (out_saw_spl) *out_saw_spl = 1;
-                        if (parse_sec_patch_prop(vp, (size_t)vl, out_spl) != 0) {
+                        if (out_spl && parse_sec_patch_prop(vp, (size_t)vl, out_spl) != 0) {
                             set_vbh_err(err, err_sz, "invalid com.android.build.boot.security_patch");
                             return -1;
                         }
+                    } else if (kl == strlen(PABL_SYNTH_VBH_PROP_KEY) &&
+                               memcmp(kp, PABL_SYNTH_VBH_PROP_KEY, (size_t)kl) == 0 &&
+                               vl == strlen(PABL_SYNTH_VBH_PROP_VAL) &&
+                               memcmp(vp, PABL_SYNTH_VBH_PROP_VAL, (size_t)vl) == 0) {
+                        if (out_is_synth) *out_is_synth = 1;
                     }
                 }
             }
@@ -487,6 +532,22 @@ static int inspect_boot_props_in_vbmeta(const uint8_t *vbm, const pabl_avb_vbmet
         pos += 16U + (size_t)follow;
     }
     return 0;
+}
+
+int pabl_avb_is_synthesized_vbmeta(const uint8_t *buf, size_t len)
+{
+    pabl_avb_vbmeta_hdr_t hdr;
+    if (pabl_avb_parse_vbmeta_header(buf, len, &hdr, NULL, 0) != 0) {
+        return 0;
+    }
+    if (!pabl_avb_verify_vbmeta_hash(buf, hdr.total_size, &hdr)) {
+        return 0;
+    }
+    int is_synth = 0;
+    if (inspect_boot_props_in_vbmeta(buf, &hdr, NULL, NULL, NULL, NULL, &is_synth, NULL, 0) != 0) {
+        return 0;
+    }
+    return is_synth;
 }
 
 int pabl_noavb_vbh_compute_slot(unsigned target_slot,
@@ -542,12 +603,13 @@ int pabl_noavb_vbh_compute_slot(unsigned target_slot,
         }
     }
 
-    int top_saw_os = 0, top_saw_spl = 0;
+    int top_saw_os = 0, top_saw_spl = 0, top_is_synth = 0;
     uint32_t top_os_ver = 0U, top_spl = 0U;
     if (inspect_boot_props_in_vbmeta(top_buf, &top_hdr, &top_saw_os, &top_os_ver,
-                                     &top_saw_spl, &top_spl, err, err_sz) != 0) {
+                                     &top_saw_spl, &top_spl, &top_is_synth, err, err_sz) != 0) {
         goto done;
     }
+    out_detail->is_synthesized = top_is_synth;
 
     int use_sha512 = (int)PablNoAvbAlgIsSha512(top_hdr.algorithm_type);
     pabl_sha256_ctx_t all256;
@@ -693,7 +755,7 @@ int pabl_noavb_vbh_compute_slot(unsigned target_slot,
                 if (strcmp(cname, "boot") == 0) {
                     int saw_os = 0, saw_spl = 0;
                     if (inspect_boot_props_in_vbmeta(chain_buf, &chdr, &saw_os, &boot_ftr_os,
-                                                     &saw_spl, &boot_ftr_spl, err, err_sz) != 0) {
+                                                     &saw_spl, &boot_ftr_spl, NULL, err, err_sz) != 0) {
                         goto done;
                     }
                     boot_hdr_os = ch_hdr_os;
@@ -892,5 +954,250 @@ int pabl_noavb_vbh_capture(int root_fd, int boot_fd, unsigned target_slot,
         return -1;
     }
     *out = detail.record;
+    return 0;
+}
+
+static void write_be32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)(v >> 24);
+    p[1] = (uint8_t)(v >> 16);
+    p[2] = (uint8_t)(v >> 8);
+    p[3] = (uint8_t)(v);
+}
+
+static void write_be64(uint8_t *p, uint64_t v)
+{
+    write_be32(p, (uint32_t)(v >> 32));
+    write_be32(p + 4U, (uint32_t)v);
+}
+
+static size_t align8_sz(size_t n)  { return (n + 7U) & ~7U; }
+static size_t align64_sz(size_t n) { return (n + 63U) & ~63U; }
+
+int pabl_avb_format_os_version(uint32_t os_ver, char *out, size_t out_sz)
+{
+    if (!out || out_sz < 12U) return -1;
+    out[0] = '\0';
+    if (os_ver == 0U || os_ver > 0x1fffffU) return -1;
+    uint32_t major = (os_ver >> 14) & 0x7fU;
+    uint32_t minor = (os_ver >> 7) & 0x7fU;
+    uint32_t sub   = os_ver & 0x7fU;
+    if (major == 0U) return -1;
+    int n = snprintf(out, out_sz, "%u.%u.%u", major, minor, sub);
+    return (n > 0 && (size_t)n < out_sz) ? 0 : -1;
+}
+
+int pabl_avb_format_sec_patch(uint32_t spl, char *out, size_t out_sz)
+{
+    if (!out || out_sz < 11U) return -1;
+    out[0] = '\0';
+    if (spl == 0U || spl > 0xffffU) return -1;
+    uint32_t day   = (spl >> 11) & 0x1fU;
+    uint32_t year  = 2000U + ((spl >> 4) & 0x7fU);
+    uint32_t month = spl & 0xfU;
+    if (month == 0U || month > 12U || day > 31U) return -1;
+    if (day == 0U) {
+        int n = snprintf(out, out_sz, "%04u-%02u", year, month);
+        return (n > 0 && (size_t)n < out_sz) ? 0 : -1;
+    }
+    int n = snprintf(out, out_sz, "%04u-%02u-%02u", year, month, day);
+    return (n == 10) ? 0 : -1;
+}
+
+static int append_avb_prop_desc(uint8_t *dst, size_t cap, size_t *io_off,
+                                const char *key, const char *val)
+{
+    if (!dst || !io_off || !key || !val) return -1;
+    size_t kl = strlen(key);
+    size_t vl = strlen(val);
+    size_t follow = align8_sz(16U + kl + 1U + vl + 1U);
+    size_t total = 16U + follow;
+    if (*io_off > cap || total > cap - *io_off) return -1;
+
+    uint8_t *p = dst + *io_off;
+    memset(p, 0, total);
+    write_be64(p + 0U, AVB_DESC_TAG_PROPERTY);
+    write_be64(p + 8U, (uint64_t)follow);
+    write_be64(p + 16U, (uint64_t)kl);
+    write_be64(p + 24U, (uint64_t)vl);
+    memcpy(p + 32U, key, kl + 1U);
+    memcpy(p + 32U + kl + 1U, val, vl + 1U);
+    *io_off += total;
+    return 0;
+}
+
+static int append_avb_chain_desc(uint8_t *dst, size_t cap, size_t *io_off,
+                                 const pabl_avb_synth_chain_item_t *item)
+{
+    if (!dst || !io_off || !item || !item->pk || item->pk_len == 0U ||
+        item->pk_len > PABL_AVB_MAX_OEM_PK_SIZE || item->rollback_index_location == 0U) {
+        return -1;
+    }
+    size_t nl = strlen(item->part_name);
+    if (!valid_slice_name((const uint8_t *)item->part_name, nl)) {
+        return -1;
+    }
+    size_t follow = align8_sz((AVB_CHAIN_DESC_HEADER_SIZE - 16U) + nl + (size_t)item->pk_len);
+    size_t total = 16U + follow;
+    if (*io_off > cap || total > cap - *io_off) return -1;
+
+    uint8_t *p = dst + *io_off;
+    memset(p, 0, total);
+    write_be64(p + 0U, AVB_DESC_TAG_CHAIN_PARTITION);
+    write_be64(p + 8U, (uint64_t)follow);
+    write_be32(p + 16U, item->rollback_index_location);
+    write_be32(p + 20U, (uint32_t)nl);
+    write_be32(p + 24U, item->pk_len);
+    write_be32(p + 28U, item->flags);
+    memcpy(p + AVB_CHAIN_DESC_HEADER_SIZE, item->part_name, nl);
+    memcpy(p + AVB_CHAIN_DESC_HEADER_SIZE + nl, item->pk, item->pk_len);
+    *io_off += total;
+    return 0;
+}
+
+int pabl_avb_build_synthesized_vbmeta(uint32_t algorithm_type,
+                                      const uint8_t *oem_pk, size_t oem_pk_len,
+                                      uint32_t os_ver, uint32_t spl,
+                                      const char *boot_hdr_sha256_hex,
+                                      const pabl_avb_synth_chain_item_t *chains,
+                                      size_t chain_count,
+                                      uint8_t *out_buf, size_t max_buf,
+                                      size_t *out_len,
+                                      char *err, size_t err_sz)
+{
+    if (err && err_sz) err[0] = '\0';
+    if (out_len) *out_len = 0U;
+
+    if (!oem_pk || oem_pk_len == 0U || oem_pk_len > PABL_AVB_MAX_OEM_PK_SIZE ||
+        !out_buf || !out_len || chain_count >= PABL_NO_AVB_VBH_MAX_SLICES) {
+        set_vbh_err(err, err_sz, "invalid synthesized vbmeta parameter");
+        return -1;
+    }
+
+    uint32_t alg = algorithm_type;
+    if (alg == PABL_AVB_ALG_NONE || alg > PABL_AVB_ALG_MAX) {
+        alg = (oem_pk_len <= 520U) ? PABL_AVB_ALG_SHA256_RSA2048 : PABL_AVB_ALG_SHA256_RSA4096;
+    }
+    /* Clamp RSA8192 if pk_len <= 2048 to matching RSA2048/RSA4096 signature block size */
+    if (alg == PABL_AVB_ALG_SHA256_RSA8192) {
+        alg = PABL_AVB_ALG_SHA256_RSA4096;
+    } else if (alg == PABL_AVB_ALG_SHA512_RSA8192) {
+        alg = PABL_AVB_ALG_SHA512_RSA4096;
+    }
+
+    size_t hash_sz = PablNoAvbAlgIsSha512(alg) ? 64U : 32U;
+    size_t sig_sz = (alg == PABL_AVB_ALG_SHA256_RSA2048 || alg == PABL_AVB_ALG_SHA512_RSA2048)
+                        ? 256U
+                        : 512U;
+    size_t auth_sz = align64_sz(hash_sz + sig_sz);
+
+    uint8_t *descs = (uint8_t *)calloc(1, PABL_AVB_VBMETA_MAX_SIZE);
+    if (!descs) {
+        set_vbh_err(err, err_sz, "out of memory building descriptors");
+        return -1;
+    }
+
+    size_t d_off = 0U;
+    char os_str[32] = {0};
+    if (os_ver != 0U && pabl_avb_format_os_version(os_ver, os_str, sizeof(os_str)) == 0) {
+        if (append_avb_prop_desc(descs, PABL_AVB_VBMETA_MAX_SIZE, &d_off,
+                                 "com.android.build.boot.os_version", os_str) != 0) {
+            free(descs);
+            set_vbh_err(err, err_sz, "descriptor overflow writing os_version");
+            return -1;
+        }
+    }
+    /* Only emit com.android.build.boot.security_patch when day > 0 (bits 15..11) so
+     * header-only SPLs (day == 0) continue falling back to boot_img_hdr_v3 unchanged. */
+    if ((spl >> 11) > 0U) {
+        char spl_str[32] = {0};
+        if (pabl_avb_format_sec_patch(spl, spl_str, sizeof(spl_str)) == 0) {
+            if (append_avb_prop_desc(descs, PABL_AVB_VBMETA_MAX_SIZE, &d_off,
+                                     "com.android.build.boot.security_patch", spl_str) != 0) {
+                free(descs);
+                set_vbh_err(err, err_sz, "descriptor overflow writing security_patch");
+                return -1;
+            }
+        }
+    }
+    if (append_avb_prop_desc(descs, PABL_AVB_VBMETA_MAX_SIZE, &d_off,
+                             PABL_SYNTH_VBH_PROP_KEY, PABL_SYNTH_VBH_PROP_VAL) != 0) {
+        free(descs);
+        set_vbh_err(err, err_sz, "descriptor overflow writing synthesized marker");
+        return -1;
+    }
+    if (boot_hdr_sha256_hex && strlen(boot_hdr_sha256_hex) == 64U) {
+        if (append_avb_prop_desc(descs, PABL_AVB_VBMETA_MAX_SIZE, &d_off,
+                                 PABL_SYNTH_BOOT_HDR_PROP, boot_hdr_sha256_hex) != 0) {
+            free(descs);
+            set_vbh_err(err, err_sz, "descriptor overflow writing boot header digest");
+            return -1;
+        }
+    }
+
+    for (size_t i = 0U; i < chain_count; i++) {
+        if (append_avb_chain_desc(descs, PABL_AVB_VBMETA_MAX_SIZE, &d_off, &chains[i]) != 0) {
+            free(descs);
+            set_vbh_err(err, err_sz, "invalid chain descriptor %zu", i);
+            return -1;
+        }
+    }
+
+    size_t aux_sz = align64_sz(d_off + oem_pk_len);
+    size_t total = PABL_AVB_VBMETA_HEADER_SIZE + auth_sz + aux_sz;
+    if (total > PABL_AVB_VBMETA_MAX_SIZE || total > max_buf) {
+        free(descs);
+        set_vbh_err(err, err_sz, "synthesized vbmeta size %zu exceeds buffer %zu", total, max_buf);
+        return -1;
+    }
+
+    memset(out_buf, 0, total);
+    memcpy(out_buf, AVB_VBMETA_MAGIC, 4U);
+    write_be32(out_buf + 4U, 1U);  /* required_libavb_version_major */
+    write_be32(out_buf + 8U, 0U);  /* required_libavb_version_minor */
+    write_be64(out_buf + 12U, (uint64_t)auth_sz);
+    write_be64(out_buf + 20U, (uint64_t)aux_sz);
+    write_be32(out_buf + 28U, alg);
+    write_be64(out_buf + 32U, 0ULL);
+    write_be64(out_buf + 40U, (uint64_t)hash_sz);
+    write_be64(out_buf + 48U, (uint64_t)hash_sz);
+    write_be64(out_buf + 56U, (uint64_t)sig_sz);
+    write_be64(out_buf + 64U, (uint64_t)d_off);
+    write_be64(out_buf + 72U, (uint64_t)oem_pk_len);
+    write_be64(out_buf + 96U, 0ULL);
+    write_be64(out_buf + 104U, (uint64_t)d_off);
+    write_be32(out_buf + 120U, 0U); /* flags = 0 (neither HASHTREE_DISABLED nor VERIFICATION_DISABLED) */
+    memcpy(out_buf + 128U, "avbtool 1.2.0", 13U);
+
+    uint8_t *auth = out_buf + PABL_AVB_VBMETA_HEADER_SIZE;
+    uint8_t *aux  = auth + auth_sz;
+    if (d_off > 0U) {
+        memcpy(aux, descs, d_off);
+    }
+    memcpy(aux + d_off, oem_pk, oem_pk_len);
+    free(descs);
+
+    if (PablNoAvbAlgIsSha512(alg)) {
+        pabl_sha512_ctx_t ctx512;
+        pabl_sha512_init(&ctx512);
+        pabl_sha512_update(&ctx512, out_buf, PABL_AVB_VBMETA_HEADER_SIZE);
+        pabl_sha512_update(&ctx512, aux, aux_sz);
+        pabl_sha512_final(&ctx512, auth);
+    } else {
+        pabl_sha256_ctx_t ctx256;
+        pabl_sha256_init(&ctx256);
+        pabl_sha256_update(&ctx256, out_buf, PABL_AVB_VBMETA_HEADER_SIZE);
+        pabl_sha256_update(&ctx256, aux, aux_sz);
+        pabl_sha256_final(&ctx256, auth);
+    }
+
+    pabl_avb_vbmeta_hdr_t verify_hdr;
+    if (pabl_avb_parse_vbmeta_header(out_buf, total, &verify_hdr, err, err_sz) != 0 ||
+        !pabl_avb_verify_vbmeta_hash(out_buf, total, &verify_hdr)) {
+        set_vbh_err(err, err_sz, "internal self-check failed on synthesized vbmeta");
+        return -1;
+    }
+
+    *out_len = total;
     return 0;
 }

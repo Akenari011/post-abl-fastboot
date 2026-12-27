@@ -1238,6 +1238,7 @@ static void emit_vbh_detail_json(const char *slot_sfx, const pabl_noavb_vbh_deta
            ((d->record.Flags & PABL_NO_AVB_VBH_FLAG_VER_DISABLED) != 0U) ? "true" : "false");
     printf(",\"used_stock_override\":%s",
            ((d->record.Flags & PABL_NO_AVB_VBH_FLAG_STOCK_OVR) != 0U) ? "true" : "false");
+    printf(",\"synthesized\":%s", d->is_synthesized ? "true" : "false");
     printf(",\"vbmeta_hole_first_lba\":%llu", (unsigned long long)d->record.VbmetaHoleFirstLba);
     printf(",\"vbmeta_hole_num_lbas\":%u", d->record.VbmetaHoleNumLbas);
     printf(",\"slices\":[");
@@ -1336,10 +1337,11 @@ int pabld_cmd_compute_vbh(int argc, char **argv)
             printf("  vbmeta.digest     : %s\n", cmd_hex);
             printf("  oem_pk_sha256     : %s\n", pk_hex);
             printf("  os_ver / spl      : 0x%x / 0x%x\n", d.record.OsVersion, d.record.SecurityPatch);
-            printf("  chain_auth        : keys_match=%s hashes_ok=%s stock_override=%s\n",
+            printf("  chain_auth        : keys_match=%s hashes_ok=%s stock_override=%s synthesized=%s\n",
                    d.all_chain_keys_match ? "yes" : "no",
                    d.all_hashes_ok ? "yes" : "no",
-                   ((d.record.Flags & PABL_NO_AVB_VBH_FLAG_STOCK_OVR) != 0U) ? "yes" : "no");
+                   ((d.record.Flags & PABL_NO_AVB_VBH_FLAG_STOCK_OVR) != 0U) ? "yes" : "no",
+                   d.is_synthesized ? "yes" : "no");
             for (size_t k = 0; k < d.slice_count; k++) {
                 char sh[65];
                 pabl_sha256_hex(d.slices[k].sha256, sh);
@@ -1443,6 +1445,1116 @@ int pabld_cmd_sync_vbh(int argc, char **argv)
                        PablNoAvbAlgHashName(store.Slots[s].AlgorithmType), vh);
             }
         }
+    }
+    return 0;
+}
+
+/* ---- Ported / Modified ROM NO_AVB VBMeta Chain Synthesis & One-Shot Rebuild ---- */
+
+#define PABL_UEFI_DEFAULT_OS_VER (15U << 14)
+#define PABL_UEFI_DEFAULT_SPL    ((5U << 11) | ((2025U - 2000U) << 4) | 6U)
+
+static uint32_t vbh_read_le32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static int vbh_hex_is_nonzero(const char *s)
+{
+    if (!s || !s[0]) return 0;
+    for (const char *p = s; *p; p++) {
+        if (*p != '0') return 1;
+    }
+    return 0;
+}
+
+static void read_live_vbh_props(char *out_digest, size_t digest_sz,
+                                char *out_verity, size_t verity_sz)
+{
+    if (out_digest && digest_sz) out_digest[0] = '\0';
+    if (out_verity && verity_sz) out_verity[0] = '\0';
+
+    const char *env_d = getenv("PABL_TEST_VBH_LIVE_DIGEST");
+    const char *env_v = getenv("PABL_TEST_VBH_LIVE_VERITY");
+    if (env_d != NULL) {
+        if (out_digest && digest_sz) snprintf(out_digest, digest_sz, "%s", env_d);
+    } else if (out_digest && digest_sz) {
+        pabld_read_android_prop_or_fallback("ro.boot.vbmeta.digest", out_digest, digest_sz);
+    }
+    if (env_v != NULL) {
+        if (out_verity && verity_sz) snprintf(out_verity, verity_sz, "%s", env_v);
+    } else if (out_verity && verity_sz) {
+        pabld_read_android_prop_or_fallback("ro.boot.veritymode", out_verity, verity_sz);
+    }
+}
+
+static int read_file_head_bytes(const char *path, uint8_t *buf, size_t max_len, size_t *out_read)
+{
+    if (out_read) *out_read = 0U;
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    uint64_t fsz = 0;
+    if (pabld_get_fd_byte_size(fd, &fsz) != 0 || fsz == 0ULL) {
+        close(fd);
+        return -1;
+    }
+    size_t want = (fsz < (uint64_t)max_len) ? (size_t)fsz : max_len;
+    size_t done = 0U;
+    while (done < want) {
+        ssize_t n = pread(fd, buf + done, want - done, (off_t)done);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            close(fd);
+            return -1;
+        }
+        if (n == 0) break;
+        done += (size_t)n;
+    }
+    close(fd);
+    if (done == 0U) return -1;
+    if (out_read) *out_read = done;
+    return 0;
+}
+
+static int read_verified_top_vbmeta_for_slot(const noavb_vbh_resolver_ctx_t *r,
+                                             int slot_idx,
+                                             uint8_t *out_buf, size_t max_buf,
+                                             pabl_avb_vbmeta_hdr_t *out_hdr,
+                                             char *out_part_label, size_t label_sz)
+{
+    const char *cands[2] = { NULL, NULL };
+    size_t cnt = 0U;
+    if (slot_idx == 0) {
+        cands[cnt++] = "vbmeta_a";
+        cands[cnt++] = "xbmeta_a";
+    } else if (slot_idx == 1) {
+        cands[cnt++] = "vbmeta_b";
+    } else {
+        return -1;
+    }
+
+    for (size_t i = 0U; i < cnt; i++) {
+        char p[PATH_MAX] = {0};
+        if (resolve_vbh_part_path(r, cands[i], p, sizeof(p)) != 0) {
+            continue;
+        }
+        size_t got = 0U;
+        if (read_file_head_bytes(p, out_buf, max_buf, &got) != 0) {
+            continue;
+        }
+        pabl_avb_vbmeta_hdr_t hdr;
+        if (pabl_avb_parse_vbmeta_header(out_buf, got, &hdr, NULL, 0) == 0 &&
+            pabl_avb_verify_vbmeta_hash(out_buf, hdr.total_size, &hdr)) {
+            if (out_hdr) *out_hdr = hdr;
+            if (out_part_label && label_sz) snprintf(out_part_label, label_sz, "%s", cands[i]);
+            return 0;
+        }
+    }
+    return -1;
+}
+
+static void inspect_slot_boot_for_vbh(const noavb_vbh_resolver_ctx_t *r,
+                                      int slot_idx,
+                                      int *out_has_ftr,
+                                      uint8_t *out_boot_pk, size_t max_pk,
+                                      size_t *out_boot_pk_len,
+                                      uint32_t *out_boot_alg,
+                                      uint32_t *out_ftr_os,
+                                      uint32_t *out_ftr_spl,
+                                      uint32_t *out_hdr_os,
+                                      uint32_t *out_hdr_spl,
+                                      char out_hdr_sha_hex[65])
+{
+    if (out_has_ftr) *out_has_ftr = 0;
+    if (out_boot_pk_len) *out_boot_pk_len = 0U;
+    if (out_boot_alg) *out_boot_alg = 0U;
+    if (out_ftr_os) *out_ftr_os = 0U;
+    if (out_ftr_spl) *out_ftr_spl = 0U;
+    if (out_hdr_os) *out_hdr_os = 0U;
+    if (out_hdr_spl) *out_hdr_spl = 0U;
+    if (out_hdr_sha_hex) out_hdr_sha_hex[0] = '\0';
+
+    char bname[32], bpath[PATH_MAX];
+    snprintf(bname, sizeof(bname), "boot%s", pabld_slot_suffix(slot_idx));
+    if (resolve_vbh_part_path(r, bname, bpath, sizeof(bpath)) != 0) {
+        return;
+    }
+
+    int fd = open(bpath, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return;
+
+    uint64_t fsz = 0ULL;
+    if (pabld_get_fd_byte_size(fd, &fsz) == 0 && fsz >= 64ULL) {
+        uint64_t payload_off = 0ULL;
+        uint64_t payload_sz = fsz;
+        if (fsz > PABL_BOOT_PAYLOAD_OFFSET + 64ULL) {
+            pabl_trailing_boot_meta_t meta;
+            if (pread(fd, &meta, sizeof(meta), (off_t)PABL_BOOT_META_OFFSET) == (ssize_t)sizeof(meta) &&
+                meta.magic == PABL_TRAILING_BOOT_MAGIC &&
+                meta.version == PABL_TRAILING_BOOT_VERSION &&
+                meta.header_size == sizeof(meta) &&
+                meta.payload_offset == PABL_BOOT_PAYLOAD_OFFSET &&
+                meta.payload_size >= 64ULL &&
+                meta.payload_offset + meta.payload_size <= fsz) {
+                uint32_t crc = pabl_crc32_update(0U, &meta, offsetof(pabl_trailing_boot_meta_t, meta_crc32));
+                if (crc == meta.meta_crc32) {
+                    payload_off = meta.payload_offset;
+                    payload_sz = meta.payload_size;
+                }
+            }
+        }
+
+        size_t hlen = (payload_sz < 4096ULL) ? (size_t)payload_sz : 4096U;
+        uint8_t hpage[4096];
+        memset(hpage, 0, sizeof(hpage));
+        if (pread(fd, hpage, hlen, (off_t)payload_off) == (ssize_t)hlen) {
+            if (out_hdr_sha_hex) {
+                uint8_t hsha[32];
+                pabl_sha256_ctx_t hctx;
+                pabl_sha256_init(&hctx);
+                pabl_sha256_update(&hctx, hpage, hlen);
+                pabl_sha256_final(&hctx, hsha);
+                pabl_sha256_hex(hsha, out_hdr_sha_hex);
+            }
+            if (hlen >= 64U && memcmp(hpage, "ANDROID!", 8) == 0) {
+                uint32_t ver = vbh_read_le32(hpage + 40U);
+                uint32_t raw = (ver >= 3U && ver <= 4U) ? vbh_read_le32(hpage + 44U)
+                             : (ver <= 2U ? vbh_read_le32(hpage + 48U) : 0U);
+                if (raw != 0U) {
+                    uint32_t ov = (raw >> 11) & 0x1fffffU;
+                    uint32_t sv = raw & 0x7ffU;
+                    if (out_hdr_os && ov != 0U) *out_hdr_os = ov;
+                    if (out_hdr_spl && sv != 0U) *out_hdr_spl = sv;
+                }
+            }
+        }
+
+        uint8_t *vbm = (uint8_t *)malloc(PABL_AVB_VBMETA_MAX_SIZE);
+        if (vbm) {
+            size_t vlen = 0U;
+            uint32_t dummy_os = 0U, dummy_spl = 0U;
+            if (pabl_avb_extract_vbmeta_from_fd(fd, 1, vbm, PABL_AVB_VBMETA_MAX_SIZE,
+                                                &vlen, &dummy_os, &dummy_spl, NULL, 0) == 0) {
+                if (out_has_ftr) *out_has_ftr = 1;
+                (void)pabl_avb_extract_pubkey(vbm, vlen, out_boot_pk, max_pk,
+                                              out_boot_pk_len, out_boot_alg);
+                pabl_avb_vbmeta_hdr_t bhdr;
+                if (pabl_avb_parse_vbmeta_header(vbm, vlen, &bhdr, NULL, 0) == 0) {
+                    /* Extract com.android.build.boot.os_version / security_patch via 1-slice compute */
+                    const uint8_t *aux = vbm + PABL_AVB_VBMETA_HEADER_SIZE + bhdr.auth_size;
+                    size_t pos = (size_t)bhdr.desc_offset;
+                    size_t end = pos + (size_t)bhdr.desc_size;
+                    while (pos + 16U <= end) {
+                        uint64_t tag = ((uint64_t)vbh_read_le32(aux) * 0ULL) |
+                                       (((uint64_t)aux[pos] << 56) | ((uint64_t)aux[pos + 1] << 48) |
+                                        ((uint64_t)aux[pos + 2] << 40) | ((uint64_t)aux[pos + 3] << 32) |
+                                        ((uint64_t)aux[pos + 4] << 24) | ((uint64_t)aux[pos + 5] << 16) |
+                                        ((uint64_t)aux[pos + 6] << 8) | (uint64_t)aux[pos + 7]);
+                        uint64_t follow = (((uint64_t)aux[pos + 8] << 56) | ((uint64_t)aux[pos + 9] << 48) |
+                                           ((uint64_t)aux[pos + 10] << 40) | ((uint64_t)aux[pos + 11] << 32) |
+                                           ((uint64_t)aux[pos + 12] << 24) | ((uint64_t)aux[pos + 13] << 16) |
+                                           ((uint64_t)aux[pos + 14] << 8) | (uint64_t)aux[pos + 15]);
+                        if ((follow & 7ULL) != 0ULL || follow > (uint64_t)(end - (pos + 16U))) break;
+                        if (tag == 0ULL && follow >= 18ULL) {
+                            const uint8_t *body = aux + pos + 16U;
+                            uint64_t kl = (((uint64_t)body[0] << 56) | ((uint64_t)body[1] << 48) |
+                                           ((uint64_t)body[2] << 40) | ((uint64_t)body[3] << 32) |
+                                           ((uint64_t)body[4] << 24) | ((uint64_t)body[5] << 16) |
+                                           ((uint64_t)body[6] << 8) | (uint64_t)body[7]);
+                            uint64_t vl = (((uint64_t)body[8] << 56) | ((uint64_t)body[9] << 48) |
+                                           ((uint64_t)body[10] << 40) | ((uint64_t)body[11] << 32) |
+                                           ((uint64_t)body[12] << 24) | ((uint64_t)body[13] << 16) |
+                                           ((uint64_t)body[14] << 8) | (uint64_t)body[15]);
+                            if (kl <= follow - 18ULL && vl <= follow - 18ULL - kl) {
+                                const char *kp = (const char *)(body + 16U);
+                                const char *vp = kp + kl + 1U;
+                                if (kp[kl] == '\0' && vp[vl] == '\0') {
+                                    if (strcmp(kp, "com.android.build.boot.os_version") == 0 && out_ftr_os) {
+                                        unsigned maj = 0, min = 0, sub = 0;
+                                        if (sscanf(vp, "%u.%u.%u", &maj, &min, &sub) >= 1 &&
+                                            maj > 0 && maj < 128 && min < 128 && sub < 128) {
+                                            *out_ftr_os = (maj << 14) | (min << 7) | sub;
+                                        }
+                                    } else if (strcmp(kp, "com.android.build.boot.security_patch") == 0 && out_ftr_spl) {
+                                        unsigned yr = 0, mo = 0, dy = 0;
+                                        if (vl == 10U && sscanf(vp, "%4u-%2u-%2u", &yr, &mo, &dy) == 3 &&
+                                            yr >= 2000 && yr <= 2127 && mo >= 1 && mo <= 12 && dy >= 1 && dy <= 31) {
+                                            *out_ftr_spl = (dy << 11) | ((yr - 2000U) << 4) | mo;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        pos += 16U + (size_t)follow;
+                    }
+                }
+            }
+            free(vbm);
+        }
+    }
+    close(fd);
+}
+
+/* Exact replica of UEFI ResolveNoAvbOemPublicKey() + boot-fallback so synthesized
+ * top-level vbmeta preserves the exact KeyMint Root of Trust PublicKey. */
+static int resolve_noavb_rot_pubkey_exact(const noavb_vbh_resolver_ctx_t *r,
+                                          int slot_idx,
+                                          const uint8_t *boot_pk, size_t boot_pk_len,
+                                          uint32_t boot_alg,
+                                          uint8_t *out_pk, size_t max_pk,
+                                          size_t *out_pk_len,
+                                          uint32_t *out_alg,
+                                          int *out_from_oem_part,
+                                          char *out_source, size_t source_sz)
+{
+    if (out_pk_len) *out_pk_len = 0U;
+    if (out_alg) *out_alg = 0U;
+    if (out_from_oem_part) *out_from_oem_part = 0;
+    if (out_source && source_sz) out_source[0] = '\0';
+
+    uint8_t *buf = (uint8_t *)malloc(PABL_AVB_VBMETA_MAX_SIZE);
+    if (!buf) return -1;
+
+    int try_slots[2] = { slot_idx, 1 - slot_idx };
+    for (int i = 0; i < 2; i++) {
+        pabl_avb_vbmeta_hdr_t hdr;
+        char lbl[32] = {0};
+        if (read_verified_top_vbmeta_for_slot(r, try_slots[i], buf, PABL_AVB_VBMETA_MAX_SIZE,
+                                              &hdr, lbl, sizeof(lbl)) == 0 &&
+            hdr.pk_size > 0ULL && hdr.pk_size <= (uint64_t)max_pk &&
+            hdr.pk_size <= (uint64_t)PABL_AVB_MAX_OEM_PK_SIZE) {
+            memcpy(out_pk, buf + PABL_AVB_VBMETA_HEADER_SIZE + hdr.auth_size + hdr.pk_offset,
+                   (size_t)hdr.pk_size);
+            if (out_pk_len) *out_pk_len = (size_t)hdr.pk_size;
+            if (out_alg) *out_alg = hdr.algorithm_type;
+            if (out_from_oem_part) *out_from_oem_part = 1;
+            if (out_source && source_sz) snprintf(out_source, source_sz, "%s", lbl);
+            free(buf);
+            return 0;
+        }
+    }
+
+    static const char *const cands_a[] = {
+        "vbmeta_system_a", "vbmeta_system_b", "vbmeta", "vbmeta_system"
+    };
+    static const char *const cands_b[] = {
+        "vbmeta_system_b", "vbmeta_system_a", "vbmeta", "vbmeta_system"
+    };
+    const char *const *cands = (slot_idx == 0) ? cands_a : cands_b;
+    for (size_t i = 0U; i < 4U; i++) {
+        char p[PATH_MAX] = {0};
+        size_t got = 0U;
+        if (resolve_vbh_part_path(r, cands[i], p, sizeof(p)) != 0 ||
+            read_file_head_bytes(p, buf, PABL_AVB_VBMETA_MAX_SIZE, &got) != 0) {
+            continue;
+        }
+        size_t pkl = 0U;
+        uint32_t alg = 0U;
+        if (pabl_avb_extract_pubkey(buf, got, out_pk, max_pk, &pkl, &alg) == 0 && pkl > 0U) {
+            if (out_pk_len) *out_pk_len = pkl;
+            if (out_alg) *out_alg = alg;
+            if (out_from_oem_part) *out_from_oem_part = 1;
+            if (out_source && source_sz) snprintf(out_source, source_sz, "%s", cands[i]);
+            free(buf);
+            return 0;
+        }
+    }
+
+    free(buf);
+
+    if (boot_pk && boot_pk_len > 0U && boot_pk_len <= max_pk &&
+        boot_pk_len <= PABL_AVB_MAX_OEM_PK_SIZE) {
+        memcpy(out_pk, boot_pk, boot_pk_len);
+        if (out_pk_len) *out_pk_len = boot_pk_len;
+        if (out_alg) *out_alg = boot_alg;
+        if (out_from_oem_part) *out_from_oem_part = 0;
+        if (out_source && source_sz) snprintf(out_source, source_sz, "boot-fallback");
+        return 0;
+    }
+
+    return -1;
+}
+
+static void resolve_backup_slot_dir(const char *backup_root, int slot_idx,
+                                    char *out_dir, size_t dir_sz,
+                                    char *out_orig_img, size_t img_sz)
+{
+    const char *root = (backup_root && backup_root[0]) ? backup_root : PABL_VBH_BACKUP_DIR;
+    snprintf(out_dir, dir_sz, "%s/%s", root, pabld_slot_name(slot_idx));
+    snprintf(out_orig_img, img_sz, "%s/orig_vbmeta.img", out_dir);
+}
+
+int pabld_inspect_vbh_rebuild(int target_slot,
+                              const char *part_dir,
+                              const char *stock_root,
+                              const char *misc_override,
+                              const char *backup_root,
+                              pabl_vbh_rebuild_info_t *out_info,
+                              uint8_t *out_synth_buf,
+                              size_t max_synth_buf,
+                              size_t *out_synth_len)
+{
+    if (!out_info) return -1;
+    memset(out_info, 0, sizeof(*out_info));
+    if (out_synth_len) *out_synth_len = 0U;
+
+    int slot = target_slot;
+    if (slot < 0) {
+        slot = pabld_detect_active_slot();
+    }
+    out_info->slot = slot;
+    read_live_vbh_props(out_info->live_digest, sizeof(out_info->live_digest),
+                        out_info->live_verity, sizeof(out_info->live_verity));
+
+    if (slot != 0 && slot != 1) {
+        snprintf(out_info->block_code, sizeof(out_info->block_code), "unknown_slot");
+        snprintf(out_info->block_reason, sizeof(out_info->block_reason),
+                 "cannot determine target A/B slot");
+        snprintf(out_info->diagnose_code, sizeof(out_info->diagnose_code), "blocked");
+        return 0;
+    }
+
+    snprintf(out_info->target_part, sizeof(out_info->target_part), "%s",
+             (slot == 0) ? "xbmeta_a" : "vbmeta_b");
+
+    noavb_vbh_resolver_ctx_t rctx;
+    memset(&rctx, 0, sizeof(rctx));
+    rctx.target_slot = (unsigned)slot;
+    rctx.part_dir = part_dir;
+    rctx.stock_root = stock_root;
+
+    /* Check backup availability regardless of eligibility */
+    {
+        char bdir[PATH_MAX], bimg[PATH_MAX], berr[128];
+        resolve_backup_slot_dir(backup_root, slot, bdir, sizeof(bdir), bimg, sizeof(bimg));
+        if (access(bimg, R_OK) == 0 &&
+            pabld_verify_optional_sha256_sidecar(bimg, out_info->backup_orig_sha256,
+                                                 berr, sizeof(berr)) == 0) {
+            out_info->backup_available = 1;
+        }
+    }
+
+    /* Hard Guardrail 1: Boot Mode Gate (must be NO_AVB zero-hole renamed layout, NOT AVB2) */
+    char tmp_path[PATH_MAX] = {0};
+    if (resolve_vbh_part_path(&rctx, "vbmeta_a", tmp_path, sizeof(tmp_path)) == 0 ||
+        resolve_vbh_part_path(&rctx, "vbmeta", tmp_path, sizeof(tmp_path)) == 0) {
+        snprintf(out_info->block_code, sizeof(out_info->block_code), "avb2_mode");
+        snprintf(out_info->block_reason, sizeof(out_info->block_reason),
+                 "device has vbmeta_a/vbmeta (AVB2 mode); enabling flags=0 without NO_AVB fstab stripping would break boot");
+        snprintf(out_info->diagnose_code, sizeof(out_info->diagnose_code), "blocked");
+        return 0;
+    }
+    if (resolve_vbh_part_path(&rctx, "xbmeta_a", tmp_path, sizeof(tmp_path)) != 0) {
+        snprintf(out_info->block_code, sizeof(out_info->block_code), "legacy_hole_gpt");
+        snprintf(out_info->block_reason, sizeof(out_info->block_reason),
+                 "xbmeta_a partition missing (legacy hole GPT); run migrate-gpt first");
+        snprintf(out_info->diagnose_code, sizeof(out_info->diagnose_code), "blocked");
+        return 0;
+    }
+    if (resolve_vbh_part_path(&rctx, out_info->target_part,
+                              out_info->target_path, sizeof(out_info->target_path)) != 0) {
+        snprintf(out_info->block_code, sizeof(out_info->block_code), "missing_target_part");
+        snprintf(out_info->block_reason, sizeof(out_info->block_reason),
+                 "cannot resolve target partition %s", out_info->target_part);
+        snprintf(out_info->diagnose_code, sizeof(out_info->diagnose_code), "blocked");
+        return 0;
+    }
+
+    /* Inspect current top-level vbmeta on target slot */
+    uint8_t *cur_top = (uint8_t *)malloc(PABL_AVB_VBMETA_MAX_SIZE);
+    uint8_t *slice_buf = (uint8_t *)malloc(PABL_AVB_VBMETA_MAX_SIZE);
+    uint8_t *synth_local = (uint8_t *)malloc(PABL_AVB_VBMETA_MAX_SIZE);
+    if (!cur_top || !slice_buf || !synth_local) {
+        free(cur_top);
+        free(slice_buf);
+        free(synth_local);
+        return -1;
+    }
+
+    size_t cur_top_read = 0U;
+    pabl_avb_vbmeta_hdr_t cur_top_hdr;
+    memset(&cur_top_hdr, 0, sizeof(cur_top_hdr));
+    if (read_file_head_bytes(out_info->target_path, cur_top, PABL_AVB_VBMETA_MAX_SIZE,
+                             &cur_top_read) == 0) {
+        pabl_sha256_ctx_t tctx;
+        pabl_sha256_init(&tctx);
+        pabl_sha256_update(&tctx, cur_top, cur_top_read);
+        pabl_sha256_final(&tctx, out_info->current_top_sha256);
+
+        if (pabl_avb_parse_vbmeta_header(cur_top, cur_top_read, &cur_top_hdr, NULL, 0) == 0 &&
+            pabl_avb_verify_vbmeta_hash(cur_top, cur_top_hdr.total_size, &cur_top_hdr)) {
+            out_info->current_top_valid = 1;
+            out_info->current_top_flags = cur_top_hdr.flags;
+            out_info->already_synthesized =
+                pabl_avb_is_synthesized_vbmeta(cur_top, cur_top_hdr.total_size);
+        }
+    }
+
+    /* Inspect boot_<slot> metadata (TrailingBoot aware) */
+    int boot_has_ftr = 0;
+    uint8_t boot_pk[PABL_AVB_MAX_OEM_PK_SIZE];
+    size_t boot_pk_len = 0U;
+    uint32_t boot_alg = 0U, boot_ftr_os = 0U, boot_ftr_spl = 0U, boot_hdr_os = 0U, boot_hdr_spl = 0U;
+    char boot_hdr_sha_hex[65] = {0};
+    inspect_slot_boot_for_vbh(&rctx, slot, &boot_has_ftr, boot_pk, sizeof(boot_pk),
+                              &boot_pk_len, &boot_alg, &boot_ftr_os, &boot_ftr_spl,
+                              &boot_hdr_os, &boot_hdr_spl, boot_hdr_sha_hex);
+
+    /* Hard Guardrail 2: OEM RoT Public Key Lock (exact UEFI resolution match) */
+    uint8_t oem_pk[PABL_AVB_MAX_OEM_PK_SIZE];
+    size_t oem_pk_len = 0U;
+    uint32_t oem_alg = 0U;
+    int from_oem_part = 0;
+    if (resolve_noavb_rot_pubkey_exact(&rctx, slot, boot_pk, boot_pk_len, boot_alg,
+                                       oem_pk, sizeof(oem_pk), &oem_pk_len, &oem_alg,
+                                       &from_oem_part, out_info->oem_pk_source,
+                                       sizeof(out_info->oem_pk_source)) != 0 ||
+        oem_pk_len == 0U) {
+        free(cur_top);
+        free(slice_buf);
+        free(synth_local);
+        snprintf(out_info->block_code, sizeof(out_info->block_code), "no_oem_pubkey");
+        snprintf(out_info->block_reason, sizeof(out_info->block_reason),
+                 "cannot locate OEM AVB0 public key on device; blocked to protect KeyMint Root of Trust and /data decryption");
+        snprintf(out_info->diagnose_code, sizeof(out_info->diagnose_code), "blocked");
+        return 0;
+    }
+
+    out_info->rot_locked = 1;
+    out_info->oem_pk_len = (uint32_t)oem_pk_len;
+    {
+        pabl_sha256_ctx_t pctx;
+        pabl_sha256_init(&pctx);
+        pabl_sha256_update(&pctx, oem_pk, oem_pk_len);
+        pabl_sha256_final(&pctx, out_info->oem_pk_sha256);
+    }
+
+    uint32_t synth_alg = oem_alg;
+    if (synth_alg == PABL_AVB_ALG_NONE || synth_alg > PABL_AVB_ALG_MAX) {
+        synth_alg = (oem_pk_len <= 520U) ? PABL_AVB_ALG_SHA256_RSA2048 : PABL_AVB_ALG_SHA256_RSA4096;
+    }
+    if (synth_alg == PABL_AVB_ALG_SHA256_RSA8192) synth_alg = PABL_AVB_ALG_SHA256_RSA4096;
+    if (synth_alg == PABL_AVB_ALG_SHA512_RSA8192) synth_alg = PABL_AVB_ALG_SHA512_RSA4096;
+    out_info->algorithm_type = synth_alg;
+
+    /* Hard Guardrail 3: Patchlevel invariance matching UEFI SelectNoAvbOsVerAndSpl() */
+    int boot_pk_matches_oem = 0;
+    if (from_oem_part && boot_has_ftr && boot_pk_len == oem_pk_len &&
+        memcmp(boot_pk, oem_pk, oem_pk_len) == 0) {
+        boot_pk_matches_oem = 1;
+    }
+
+    uint32_t cur_top_os = 0U, cur_top_spl = 0U;
+    uint64_t now = (uint64_t)time(NULL);
+    if (now == 0ULL || now > PABL_NO_AVB_VBH_MAX_UNIX_TIME) now = 1798099200ULL;
+
+    pabl_noavb_vbh_detail_t cur_strict_detail;
+    char strict_err[256] = {0};
+    int cur_strict_ok = (pabl_noavb_vbh_compute_slot((unsigned)slot, now, 1 /* strict */,
+                                                     noavb_vbh_slice_reader, &rctx,
+                                                     &cur_strict_detail,
+                                                     strict_err, sizeof(strict_err)) == 0);
+    if (cur_strict_ok) {
+        cur_top_os = cur_strict_detail.record.OsVersion;
+        cur_top_spl = cur_strict_detail.record.SecurityPatch;
+    } else if (out_info->current_top_valid) {
+        pabl_noavb_vbh_detail_t nonstrict_d;
+        if (pabl_noavb_vbh_compute_slot((unsigned)slot, now, 0,
+                                        noavb_vbh_slice_reader, &rctx,
+                                        &nonstrict_d, NULL, 0) == 0) {
+            cur_top_os = nonstrict_d.record.OsVersion;
+            cur_top_spl = nonstrict_d.record.SecurityPatch;
+        }
+    }
+
+    uint32_t eff_os = boot_ftr_os ? boot_ftr_os : cur_top_os;
+    uint32_t eff_spl = boot_ftr_spl ? boot_ftr_spl : cur_top_spl;
+    if (eff_os == 0U || eff_spl == 0U) {
+        if (!from_oem_part || boot_pk_matches_oem) {
+            if (eff_os == 0U) eff_os = boot_hdr_os;
+            if (eff_spl == 0U) eff_spl = boot_hdr_spl;
+        }
+        if (eff_os == 0U) eff_os = PABL_UEFI_DEFAULT_OS_VER;
+        if (eff_spl == 0U) eff_spl = PABL_UEFI_DEFAULT_SPL;
+    }
+    out_info->os_version = eff_os;
+    out_info->security_patch = eff_spl;
+    (void)pabl_avb_format_os_version(eff_os, out_info->os_version_str,
+                                     sizeof(out_info->os_version_str));
+    (void)pabl_avb_format_sec_patch(eff_spl, out_info->security_patch_str,
+                                    sizeof(out_info->security_patch_str));
+
+    /* Discover valid flags==0 chained partitions on target slot (read-only) */
+    static const char *const chain_cands[] = {
+        "boot", "init_boot", "vendor_boot", "dtbo", "recovery", "vbmeta_system", "vbmeta_vendor"
+    };
+    pabl_avb_synth_chain_item_t chain_items[8];
+    uint8_t chain_pks[8][PABL_AVB_MAX_OEM_PK_SIZE];
+    uint8_t *chain_slices[8] = {0};
+    size_t chain_slice_lens[8] = {0};
+    size_t chain_cnt = 0U;
+    int boot_is_chained = 0;
+    const char *sfx = pabld_slot_suffix(slot);
+
+    for (size_t i = 0U; i < sizeof(chain_cands) / sizeof(chain_cands[0]); i++) {
+        const char *cname = chain_cands[i];
+        int look_ftr = (strncmp(cname, "vbmeta", 6) != 0) ? 1 : 0;
+        char full[64], cpath[PATH_MAX];
+        snprintf(full, sizeof(full), "%s%s", cname, sfx);
+        if (resolve_vbh_part_path(&rctx, full, cpath, sizeof(cpath)) != 0) {
+            continue;
+        }
+        size_t slen = 0U;
+        if (try_extract_vbm_file(cpath, look_ftr, slice_buf, PABL_AVB_VBMETA_MAX_SIZE,
+                                 &slen, NULL, NULL, NULL, 0) != 0) {
+            continue;
+        }
+        pabl_avb_vbmeta_hdr_t chdr;
+        if (pabl_avb_parse_vbmeta_header(slice_buf, slen, &chdr, NULL, 0) != 0 ||
+            chdr.flags != 0U ||
+            !pabl_avb_verify_vbmeta_hash(slice_buf, chdr.total_size, &chdr)) {
+            continue;
+        }
+        size_t cpkl = 0U;
+        if (pabl_avb_extract_pubkey(slice_buf, chdr.total_size,
+                                    chain_pks[chain_cnt], sizeof(chain_pks[chain_cnt]),
+                                    &cpkl, NULL) != 0 || cpkl == 0U) {
+            continue;
+        }
+        chain_slices[chain_cnt] = (uint8_t *)malloc(chdr.total_size);
+        if (!chain_slices[chain_cnt]) continue;
+        memcpy(chain_slices[chain_cnt], slice_buf, chdr.total_size);
+        chain_slice_lens[chain_cnt] = chdr.total_size;
+
+        memset(&chain_items[chain_cnt], 0, sizeof(chain_items[chain_cnt]));
+        snprintf(chain_items[chain_cnt].part_name, sizeof(chain_items[chain_cnt].part_name),
+                 "%s", cname);
+        chain_items[chain_cnt].rollback_index_location = (uint32_t)(chain_cnt + 1U);
+        chain_items[chain_cnt].flags = 0U;
+        chain_items[chain_cnt].pk = chain_pks[chain_cnt];
+        chain_items[chain_cnt].pk_len = (uint32_t)cpkl;
+        snprintf(out_info->chained_names[chain_cnt], sizeof(out_info->chained_names[chain_cnt]),
+                 "%s", cname);
+        if (strcmp(cname, "boot") == 0) boot_is_chained = 1;
+        chain_cnt++;
+    }
+    out_info->chained_count = chain_cnt;
+
+    size_t synth_len = 0U;
+    char berr[256] = {0};
+    if (pabl_avb_build_synthesized_vbmeta(synth_alg, oem_pk, oem_pk_len,
+                                          eff_os, eff_spl,
+                                          boot_is_chained ? NULL : boot_hdr_sha_hex,
+                                          chain_items, chain_cnt,
+                                          synth_local, PABL_AVB_VBMETA_MAX_SIZE,
+                                          &synth_len, berr, sizeof(berr)) != 0) {
+        for (size_t i = 0U; i < chain_cnt; i++) free(chain_slices[i]);
+        free(cur_top);
+        free(slice_buf);
+        free(synth_local);
+        snprintf(out_info->block_code, sizeof(out_info->block_code), "build_failed");
+        snprintf(out_info->block_reason, sizeof(out_info->block_reason), "%s", berr);
+        snprintf(out_info->diagnose_code, sizeof(out_info->diagnose_code), "blocked");
+        return 0;
+    }
+
+    /* Compute exact preview VbhSha256 & CmdlineDigest over synthesized chain */
+    {
+        int use_512 = (int)PablNoAvbAlgIsSha512(synth_alg);
+        pabl_sha256_ctx_t c256;
+        pabl_sha512_ctx_t c512;
+        pabl_sha256_init(&c256);
+        if (use_512) pabl_sha512_init(&c512);
+
+        pabl_sha256_update(&c256, synth_local, synth_len);
+        if (use_512) pabl_sha512_update(&c512, synth_local, synth_len);
+        uint32_t tot_sz = (uint32_t)synth_len;
+
+        for (size_t i = 0U; i < chain_cnt; i++) {
+            pabl_sha256_update(&c256, chain_slices[i], chain_slice_lens[i]);
+            if (use_512) pabl_sha512_update(&c512, chain_slices[i], chain_slice_lens[i]);
+            tot_sz += (uint32_t)chain_slice_lens[i];
+        }
+        pabl_sha256_final(&c256, out_info->vbh_sha256);
+        if (use_512) {
+            pabl_sha512_final(&c512, out_info->cmdline_digest);
+        } else {
+            memcpy(out_info->cmdline_digest, out_info->vbh_sha256, 32U);
+        }
+        out_info->slice_count = (uint32_t)(1U + chain_cnt);
+        out_info->total_vbmeta_size = tot_sz;
+    }
+
+    if (out_synth_buf && max_synth_buf >= synth_len) {
+        memcpy(out_synth_buf, synth_local, synth_len);
+        if (out_synth_len) *out_synth_len = synth_len;
+    }
+
+    /* Classify current state */
+    out_info->eligible = 1;
+    PABL_NO_AVB_VBH_STORE vstore;
+    int vst = PABL_NO_AVB_VBH_STATE_EMPTY;
+    char verr[128] = {0};
+    int have_misc_slot = 0;
+    if (pabld_read_misc_vbh_store_path(misc_override, &vstore, &vst, verr, sizeof(verr)) == 0 &&
+        vst == PABL_NO_AVB_VBH_STATE_VALID) {
+        uint16_t pres = (slot == 0) ? PABL_NO_AVB_STORE_FLAG_SLOT_A : PABL_NO_AVB_STORE_FLAG_SLOT_B;
+        if ((vstore.Flags & pres) != 0U &&
+            (vstore.Slots[slot].Flags & PABL_NO_AVB_VBH_FLAG_VALID) != 0U &&
+            (vstore.Slots[slot].Flags & PABL_NO_AVB_VBH_FLAG_CHAIN_OK) != 0U &&
+            (vstore.Slots[slot].Flags & PABL_NO_AVB_VBH_FLAG_VER_DISABLED) == 0U) {
+            have_misc_slot = 1;
+        }
+    }
+
+    if (!out_info->current_top_valid) {
+        snprintf(out_info->diagnose_code, sizeof(out_info->diagnose_code), "top_invalid");
+        out_info->needs_rebuild = 1;
+    } else if ((out_info->current_top_flags & PABL_AVB_VBMETA_FLAG_VERIFICATION_DISABLED) != 0U) {
+        snprintf(out_info->diagnose_code, sizeof(out_info->diagnose_code), "ver_disabled");
+        out_info->needs_rebuild = 1;
+    } else if (!cur_strict_ok) {
+        snprintf(out_info->diagnose_code, sizeof(out_info->diagnose_code), "chain_broken");
+        out_info->needs_rebuild = 1;
+    } else {
+        char exp_hex[129];
+        if ((cur_strict_detail.record.Flags & PABL_NO_AVB_VBH_FLAG_SHA512) != 0U) {
+            pabl_sha512_hex(cur_strict_detail.record.CmdlineDigest, exp_hex);
+        } else {
+            pabl_sha256_hex(cur_strict_detail.record.CmdlineDigest, exp_hex);
+        }
+        const char *exp_verity =
+            ((cur_strict_detail.record.Flags & PABL_NO_AVB_VBH_FLAG_HT_DISABLED) != 0U)
+                ? "disabled"
+                : "enforcing";
+        int live_match = (vbh_hex_is_nonzero(out_info->live_digest) &&
+                          strcasecmp(out_info->live_digest, exp_hex) == 0 &&
+                          out_info->live_verity[0] != '\0' &&
+                          strcasecmp(out_info->live_verity, exp_verity) == 0);
+        if (live_match) {
+            snprintf(out_info->diagnose_code, sizeof(out_info->diagnose_code), "%s",
+                     out_info->already_synthesized ? "synthesized_ok" : "stock_ok");
+            out_info->needs_rebuild = 0;
+        } else if (out_info->already_synthesized ||
+                   (have_misc_slot &&
+                    memcmp(vstore.Slots[slot].RootDigest,
+                           cur_strict_detail.record.RootDigest, 32U) == 0)) {
+            snprintf(out_info->diagnose_code, sizeof(out_info->diagnose_code), "reboot_pending");
+            out_info->reboot_pending = 1;
+            out_info->needs_rebuild = 0;
+        } else {
+            snprintf(out_info->diagnose_code, sizeof(out_info->diagnose_code), "digest_missing");
+            out_info->needs_rebuild = 1;
+        }
+    }
+
+    for (size_t i = 0U; i < chain_cnt; i++) free(chain_slices[i]);
+    free(cur_top);
+    free(slice_buf);
+    free(synth_local);
+    return 0;
+}
+
+static void emit_vbh_rebuild_json(const char *action, int ok, const char *err_msg,
+                                  const pabl_vbh_rebuild_info_t *info)
+{
+    char pk_hex[65] = {0}, vbh_hex[65] = {0}, cmd_hex[129] = {0}, bak_hex[65] = {0};
+    if (info->rot_locked) {
+        pabl_sha256_hex(info->oem_pk_sha256, pk_hex);
+    }
+    if (info->eligible) {
+        pabl_sha256_hex(info->vbh_sha256, vbh_hex);
+        if (PablNoAvbAlgIsSha512(info->algorithm_type)) {
+            pabl_sha512_hex(info->cmdline_digest, cmd_hex);
+        } else {
+            pabl_sha256_hex(info->cmdline_digest, cmd_hex);
+        }
+    }
+    if (info->backup_available) {
+        pabl_sha256_hex(info->backup_orig_sha256, bak_hex);
+    }
+
+    printf("{\"ok\":%s,\"action\":", ok ? "true" : "false");
+    pabld_print_json_escaped(action);
+    printf(",\"error\":"); pabld_print_json_escaped(err_msg ? err_msg : "");
+    printf(",\"slot\":");
+    pabld_print_json_escaped((info->slot == 0 || info->slot == 1) ? pabld_slot_suffix(info->slot) : "unknown");
+    printf(",\"target_partition\":"); pabld_print_json_escaped(info->target_part);
+    printf(",\"eligible\":%s", info->eligible ? "true" : "false");
+    printf(",\"needs_rebuild\":%s", info->needs_rebuild ? "true" : "false");
+    printf(",\"already_synthesized\":%s", info->already_synthesized ? "true" : "false");
+    printf(",\"reboot_pending\":%s", info->reboot_pending ? "true" : "false");
+    printf(",\"block_code\":"); pabld_print_json_escaped(info->block_code);
+    printf(",\"block_reason\":"); pabld_print_json_escaped(info->block_reason);
+    printf(",\"diagnose_code\":"); pabld_print_json_escaped(info->diagnose_code);
+    printf(",\"live_digest\":"); pabld_print_json_escaped(info->live_digest);
+    printf(",\"live_verity\":"); pabld_print_json_escaped(info->live_verity);
+    printf(",\"current_top_valid\":%s", info->current_top_valid ? "true" : "false");
+    printf(",\"current_top_flags\":%u", info->current_top_flags);
+    printf(",\"rot_locked\":%s", info->rot_locked ? "true" : "false");
+    printf(",\"oem_pk_source\":"); pabld_print_json_escaped(info->oem_pk_source);
+    printf(",\"oem_pk_len\":%u", info->oem_pk_len);
+    printf(",\"oem_pk_sha256\":"); pabld_print_json_escaped(pk_hex);
+    printf(",\"algorithm_type\":%u", info->algorithm_type);
+    printf(",\"hash_alg\":"); pabld_print_json_escaped(PablNoAvbAlgHashName(info->algorithm_type));
+    printf(",\"os_version_raw\":%u", info->os_version);
+    printf(",\"os_version\":"); pabld_print_json_escaped(info->os_version_str);
+    printf(",\"security_patch_raw\":%u", info->security_patch);
+    printf(",\"security_patch\":"); pabld_print_json_escaped(info->security_patch_str);
+    printf(",\"slice_count\":%u", info->slice_count);
+    printf(",\"total_vbmeta_size\":%u", info->total_vbmeta_size);
+    printf(",\"chained_partitions\":[");
+    for (size_t i = 0U; i < info->chained_count; i++) {
+        if (i > 0U) putchar(',');
+        pabld_print_json_escaped(info->chained_names[i]);
+    }
+    printf("],\"vbh_sha256\":"); pabld_print_json_escaped(vbh_hex);
+    printf(",\"cmdline_digest\":"); pabld_print_json_escaped(cmd_hex);
+    printf(",\"backup_available\":%s", info->backup_available ? "true" : "false");
+    printf(",\"backup_orig_sha256\":"); pabld_print_json_escaped(bak_hex);
+    printf("}\n");
+}
+
+static int ensure_reg_target_capacity(const char *target_path, size_t min_bytes)
+{
+    struct stat st;
+    if (stat(target_path, &st) != 0 || !S_ISREG(st.st_mode)) {
+        return 0;
+    }
+    size_t cap = (min_bytes < PABL_AVB_VBMETA_MAX_SIZE) ? PABL_AVB_VBMETA_MAX_SIZE : min_bytes;
+    cap = (cap + 4095U) & ~4095U;
+    if ((uint64_t)st.st_size >= (uint64_t)cap) {
+        return 0;
+    }
+    int fd = open(target_path, O_RDWR | O_CLOEXEC);
+    if (fd < 0) return -1;
+    int rc = ftruncate(fd, (off_t)cap);
+    close(fd);
+    return rc;
+}
+
+int pabld_cmd_rebuild_vbh(int argc, char **argv)
+{
+    int mode = 0; /* 0 = dry-run, 1 = apply, 2 = restore */
+    int force = 0;
+    int json_out = 0;
+    int slot_arg = -1;
+    const char *part_dir = NULL;
+    const char *stock_root = NULL;
+    const char *misc_override = NULL;
+    const char *backup_root = NULL;
+
+    for (int i = 2; i < argc; i++) {
+        if (strcmp(argv[i], "--dry-run") == 0 || strcmp(argv[i], "--check") == 0) {
+            mode = 0;
+        } else if (strcmp(argv[i], "--apply") == 0) {
+            mode = 1;
+        } else if (strcmp(argv[i], "--restore") == 0) {
+            mode = 2;
+        } else if (strcmp(argv[i], "--force") == 0) {
+            force = 1;
+        } else if (strcmp(argv[i], "--json") == 0) {
+            json_out = 1;
+        } else if (strcmp(argv[i], "--slot") == 0 && i + 1 < argc) {
+            const char *sv = argv[++i];
+            if (strcasecmp(sv, "active") == 0) slot_arg = -1;
+            else if (strcasecmp(sv, "a") == 0 || strcasecmp(sv, "_a") == 0) slot_arg = 0;
+            else if (strcasecmp(sv, "b") == 0 || strcasecmp(sv, "_b") == 0) slot_arg = 1;
+            else {
+                fprintf(stderr, "rebuild-vbh: invalid --slot '%s' (expected active|a|b)\n", sv);
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--part-dir") == 0 && i + 1 < argc) {
+            part_dir = argv[++i];
+        } else if (strcmp(argv[i], "--stock-dir") == 0 && i + 1 < argc) {
+            stock_root = argv[++i];
+        } else if (strcmp(argv[i], "--misc-file") == 0 && i + 1 < argc) {
+            misc_override = argv[++i];
+        } else if (strcmp(argv[i], "--backup-dir") == 0 && i + 1 < argc) {
+            backup_root = argv[++i];
+        } else {
+            fprintf(stderr,
+                    "Usage: %s rebuild-vbh [--dry-run|--apply|--restore] [--force] "
+                    "[--slot active|a|b] [--json] [--part-dir <dir>] [--stock-dir <dir>] "
+                    "[--misc-file <path>] [--backup-dir <dir>]\n",
+                    argv[0]);
+            return 2;
+        }
+    }
+
+    pabld_load_config();
+    if (!part_dir && !misc_override && !backup_root) {
+        pabld_ensure_dirs();
+    }
+
+    pabl_vbh_rebuild_info_t info;
+    uint8_t *synth_buf = (uint8_t *)malloc(PABL_AVB_VBMETA_MAX_SIZE);
+    if (!synth_buf) {
+        fprintf(stderr, "rebuild-vbh: out of memory\n");
+        return 1;
+    }
+    size_t synth_len = 0U;
+    if (pabld_inspect_vbh_rebuild(slot_arg, part_dir, stock_root, misc_override, backup_root,
+                                  &info, synth_buf, PABL_AVB_VBMETA_MAX_SIZE, &synth_len) != 0) {
+        free(synth_buf);
+        fprintf(stderr, "rebuild-vbh: internal inspection error\n");
+        return 1;
+    }
+
+    if (mode == 0) {
+        free(synth_buf);
+        if (json_out) {
+            emit_vbh_rebuild_json("dry-run", 1, "", &info);
+        } else {
+            printf("Slot              : %s (target=%s)\n",
+                   (info.slot >= 0) ? pabld_slot_suffix(info.slot) : "unknown",
+                   info.target_part[0] ? info.target_part : "none");
+            printf("Eligible (NO_AVB) : %s%s%s\n",
+                   info.eligible ? "YES" : "NO",
+                   info.block_reason[0] ? " - " : "",
+                   info.block_reason);
+            printf("Diagnosis         : %s (needs_rebuild=%s, reboot_pending=%s, backup=%s)\n",
+                   info.diagnose_code,
+                   info.needs_rebuild ? "yes" : "no",
+                   info.reboot_pending ? "yes" : "no",
+                   info.backup_available ? "yes" : "no");
+            if (info.eligible) {
+                char pk_hex[65], vbh_hex[65];
+                pabl_sha256_hex(info.oem_pk_sha256, pk_hex);
+                pabl_sha256_hex(info.vbh_sha256, vbh_hex);
+                printf("OEM RoT PubKey    : %s (%u B, sha256=%s)\n",
+                       info.oem_pk_source, info.oem_pk_len, pk_hex);
+                printf("OS / SecPatch     : %s (0x%x) / %s (0x%x)\n",
+                       info.os_version_str, info.os_version,
+                       info.security_patch_str, info.security_patch);
+                printf("Preview VBHash    : %s (%u slices, %u B, alg=%s)\n",
+                       vbh_hex, info.slice_count, info.total_vbmeta_size,
+                       PablNoAvbAlgHashName(info.algorithm_type));
+            }
+        }
+        return 0;
+    }
+
+    char err[256] = {0};
+    if (!part_dir) {
+        char busy_why[128] = {0};
+        if (pabld_ota_check_busy(busy_why, sizeof(busy_why))) {
+            snprintf(err, sizeof(err), "OTA is currently active (%s)", busy_why);
+            free(synth_buf);
+            if (json_out) emit_vbh_rebuild_json(mode == 2 ? "restore" : "apply", 0, err, &info);
+            else fprintf(stderr, "rebuild-vbh: %s\n", err);
+            return 1;
+        }
+    }
+
+    if (mode == 2) {
+        free(synth_buf);
+        if (info.slot != 0 && info.slot != 1) {
+            snprintf(err, sizeof(err), "cannot determine target slot for restore");
+            if (json_out) emit_vbh_rebuild_json("restore", 0, err, &info);
+            else fprintf(stderr, "rebuild-vbh --restore: %s\n", err);
+            return 1;
+        }
+        if (strcmp(info.block_code, "avb2_mode") == 0 ||
+            strcmp(info.block_code, "legacy_hole_gpt") == 0 ||
+            strcmp(info.block_code, "missing_target_part") == 0) {
+            snprintf(err, sizeof(err), "%s", info.block_reason);
+            if (json_out) emit_vbh_rebuild_json("restore", 0, err, &info);
+            else fprintf(stderr, "rebuild-vbh --restore: %s\n", err);
+            return 1;
+        }
+        char bdir[PATH_MAX], bimg[PATH_MAX];
+        resolve_backup_slot_dir(backup_root, info.slot, bdir, sizeof(bdir), bimg, sizeof(bimg));
+        uint8_t bak_sha[32];
+        if (!info.backup_available ||
+            pabld_verify_optional_sha256_sidecar(bimg, bak_sha, err, sizeof(err)) != 0) {
+            if (!err[0]) snprintf(err, sizeof(err), "no verified vbmeta backup available for slot%s",
+                                  pabld_slot_suffix(info.slot));
+            if (json_out) emit_vbh_rebuild_json("restore", 0, err, &info);
+            else fprintf(stderr, "rebuild-vbh --restore: %s\n", err);
+            return 1;
+        }
+
+        struct stat bst;
+        if (stat(bimg, &bst) == 0 && bst.st_size > 0) {
+            (void)ensure_reg_target_capacity(info.target_path, (size_t)bst.st_size);
+        }
+        if (pabld_write_file_to_block_verified(bimg, info.target_path, bak_sha,
+                                               err, sizeof(err)) != 0) {
+            if (json_out) emit_vbh_rebuild_json("restore", 0, err, &info);
+            else fprintf(stderr, "rebuild-vbh --restore: %s\n", err);
+            return 1;
+        }
+
+        char serr[128] = {0};
+        if (pabld_sync_noavb_vbh(misc_override, part_dir, stock_root, info.slot, 1,
+                                 serr, sizeof(serr)) != 0) {
+            (void)pabld_clear_misc_vbh_slot_path(misc_override, info.slot);
+        }
+        char bsha_path[PATH_MAX];
+        snprintf(bsha_path, sizeof(bsha_path), "%s.sha256", bimg);
+        (void)unlink(bimg);
+        (void)unlink(bsha_path);
+        if (!part_dir && !misc_override) {
+            pabld_update_module_prop_description(NULL);
+            pabld_log_msg("INFO", "Restored original %s from backup for slot%s",
+                          info.target_part, pabld_slot_suffix(info.slot));
+        }
+
+        pabl_vbh_rebuild_info_t after_rest;
+        (void)pabld_inspect_vbh_rebuild(info.slot, part_dir, stock_root, misc_override, backup_root,
+                                        &after_rest, NULL, 0, NULL);
+        if (json_out) {
+            emit_vbh_rebuild_json("restore", 1, "", &after_rest);
+        } else {
+            printf("OK: restored original %s on slot%s (reboot system to apply)\n",
+                   info.target_part, pabld_slot_suffix(info.slot));
+        }
+        return 0;
+    }
+
+    /* mode == 1: --apply */
+    if (!info.eligible || synth_len == 0U) {
+        snprintf(err, sizeof(err), "%s",
+                 info.block_reason[0] ? info.block_reason : "slot not eligible for VBH rebuild");
+        free(synth_buf);
+        if (json_out) emit_vbh_rebuild_json("apply", 0, err, &info);
+        else fprintf(stderr, "rebuild-vbh --apply: %s\n", err);
+        return 1;
+    }
+    if (strcmp(info.diagnose_code, "stock_ok") == 0 && !force) {
+        snprintf(err, sizeof(err),
+                 "active slot already has a verified stock VBHash chain (pass --force to override)");
+        free(synth_buf);
+        if (json_out) emit_vbh_rebuild_json("apply", 0, err, &info);
+        else fprintf(stderr, "rebuild-vbh --apply: %s\n", err);
+        return 1;
+    }
+
+    char bdir[PATH_MAX], bimg[PATH_MAX];
+    resolve_backup_slot_dir(backup_root, info.slot, bdir, sizeof(bdir), bimg, sizeof(bimg));
+    if (pabld_mkdir_p(bdir, 0700) != 0) {
+        snprintf(err, sizeof(err), "mkdir %s failed: %s", bdir, strerror(errno));
+        free(synth_buf);
+        if (json_out) emit_vbh_rebuild_json("apply", 0, err, &info);
+        else fprintf(stderr, "rebuild-vbh --apply: %s\n", err);
+        return 1;
+    }
+
+    /* Preserve original pre-synthesis backup if current image on disk is already synthesized */
+    if (!info.already_synthesized || !info.backup_available) {
+        uint64_t tsz = 0ULL;
+        int tfd = open(info.target_path, O_RDONLY | O_CLOEXEC);
+        if (tfd < 0 || pabld_get_fd_byte_size(tfd, &tsz) != 0 || tsz == 0ULL ||
+            tsz > (4ULL * 1024ULL * 1024ULL)) {
+            if (tfd >= 0) close(tfd);
+            snprintf(err, sizeof(err), "target %s unreadable or exceeds 4 MiB safety limit",
+                     info.target_part);
+            free(synth_buf);
+            if (json_out) emit_vbh_rebuild_json("apply", 0, err, &info);
+            else fprintf(stderr, "rebuild-vbh --apply: %s\n", err);
+            return 1;
+        }
+        close(tfd);
+        if (pabld_atomic_backup_partition(info.target_path, bimg, err, sizeof(err)) != 0) {
+            free(synth_buf);
+            if (json_out) emit_vbh_rebuild_json("apply", 0, err, &info);
+            else fprintf(stderr, "rebuild-vbh --apply: backup failed: %s\n", err);
+            return 1;
+        }
+    }
+
+    uint8_t bak_sha[32];
+    if (pabld_verify_optional_sha256_sidecar(bimg, bak_sha, err, sizeof(err)) != 0) {
+        free(synth_buf);
+        if (json_out) emit_vbh_rebuild_json("apply", 0, err, &info);
+        else fprintf(stderr, "rebuild-vbh --apply: backup verification failed: %s\n", err);
+        return 1;
+    }
+
+    char stage_synth[PATH_MAX];
+    snprintf(stage_synth, sizeof(stage_synth), "%s/synth_vbmeta.tmp", bdir);
+    int sfd = open(stage_synth, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    if (sfd < 0) {
+        snprintf(err, sizeof(err), "create %s failed: %s", stage_synth, strerror(errno));
+        free(synth_buf);
+        if (json_out) emit_vbh_rebuild_json("apply", 0, err, &info);
+        else fprintf(stderr, "rebuild-vbh --apply: %s\n", err);
+        return 1;
+    }
+    size_t written = 0U;
+    while (written < synth_len) {
+        ssize_t n = write(sfd, synth_buf + written, synth_len - written);
+        if (n <= 0) {
+            if (n < 0 && errno == EINTR) continue;
+            close(sfd);
+            unlink(stage_synth);
+            free(synth_buf);
+            snprintf(err, sizeof(err), "write %s failed", stage_synth);
+            if (json_out) emit_vbh_rebuild_json("apply", 0, err, &info);
+            else fprintf(stderr, "rebuild-vbh --apply: %s\n", err);
+            return 1;
+        }
+        written += (size_t)n;
+    }
+    (void)fsync(sfd);
+    close(sfd);
+
+    uint8_t synth_sha[32];
+    {
+        pabl_sha256_ctx_t sctx;
+        pabl_sha256_init(&sctx);
+        pabl_sha256_update(&sctx, synth_buf, synth_len);
+        pabl_sha256_final(&sctx, synth_sha);
+    }
+    free(synth_buf);
+
+    (void)ensure_reg_target_capacity(info.target_path, synth_len);
+    int wrc = pabld_write_file_to_block_verified(stage_synth, info.target_path, synth_sha,
+                                                 err, sizeof(err));
+    unlink(stage_synth);
+    if (wrc != 0) {
+        if (json_out) emit_vbh_rebuild_json("apply", 0, err, &info);
+        else fprintf(stderr, "rebuild-vbh --apply: %s\n", err);
+        return 1;
+    }
+
+    if (pabld_sync_noavb_vbh(misc_override, part_dir, stock_root, info.slot, 1 /* force */,
+                             err, sizeof(err)) != 0) {
+        char rberr[128] = {0};
+        (void)pabld_write_file_to_block_verified(bimg, info.target_path, bak_sha,
+                                                 rberr, sizeof(rberr));
+        if (json_out) emit_vbh_rebuild_json("apply", 0, err, &info);
+        else fprintf(stderr, "rebuild-vbh --apply: misc+0x3000 sync failed (%s); rolled back %s\n",
+                     err, info.target_part);
+        return 1;
+    }
+
+    if (!part_dir && !misc_override) {
+        (void)unlink(PABL_VBH_NOTIFY_STATE_PATH);
+        pabld_update_module_prop_description(NULL);
+        char vbh_hex[65], pk_hex[65];
+        pabl_sha256_hex(info.vbh_sha256, vbh_hex);
+        pabl_sha256_hex(info.oem_pk_sha256, pk_hex);
+        pabld_log_msg("INFO",
+                      "Rebuilt synthesized NO_AVB vbmeta on %s (slot%s, pk_src=%s, pk_sha256=%.16s..., slices=%u, size=%u, vbh_sha256=%s)",
+                      info.target_part, pabld_slot_suffix(info.slot),
+                      info.oem_pk_source, pk_hex, info.slice_count,
+                      info.total_vbmeta_size, vbh_hex);
+    }
+
+    pabl_vbh_rebuild_info_t after_apply;
+    (void)pabld_inspect_vbh_rebuild(info.slot, part_dir, stock_root, misc_override, backup_root,
+                                    &after_apply, NULL, 0, NULL);
+    if (json_out) {
+        emit_vbh_rebuild_json("apply", 1, "", &after_apply);
+    } else {
+        char vbh_hex[65];
+        pabl_sha256_hex(after_apply.vbh_sha256, vbh_hex);
+        printf("OK: rebuilt %s on slot%s (slices=%u size=%u vbh_sha256=%s; reboot system to apply)\n",
+               after_apply.target_part, pabld_slot_suffix(after_apply.slot),
+               after_apply.slice_count, after_apply.total_vbmeta_size, vbh_hex);
     }
     return 0;
 }

@@ -141,7 +141,7 @@ fastboot flash kernel_boot path/to/your/kernel/image.img # PABL-FB 名称，自�
 
 为了保证**全量和增量 OTA 都能够正确执行**，必须使用 KernelSU 或同系列管理器（例如 [SukiSU Nova](https://github.com/SukiSU-Nova/SukiSU-Nova)）获取 Root 权限，并安装配套的 OTA Bridge 模块。
 
-模块已设计为不需要元模块的形式，并附带一个 WebUI 管理面板。安装模块后建议执行一次全量 OTA 以便模块准备好进行增量 OTA。如果你无法安装全量 OTA，可以访问 WebUI 或使用命令行选项固定原厂版本的 `abl`、`xbl` 和 `boot`。
+模块已设计为不需要元模块的形式，并附带一个 WebUI 管理面板。安装模块后建议执行一次全量 OTA 以便模块准备好进行增量 OTA。如果你无法安装全量 OTA，可以访问 WebUI 或使用命令行选项固定原厂版本的 `abl`、`xbl` 和 `boot`。若刷入了关闭引导校验的移植或自改 ROM，也可在 WebUI 中一键重建 VBHash 引导摘要并保留现有用户数据。
 
 > [!tip]
 > 模块默认将自动还原备份的原厂 `init_boot`，并利用 `ksud` 在 OTA 后完成对目标插槽 `init_boot` 的修补。如果你更希望手动实现这一点，可以在 WebUI 中关闭该选项。

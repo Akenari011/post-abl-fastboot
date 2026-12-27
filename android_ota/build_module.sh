@@ -251,6 +251,7 @@ clang -O2 -Wall -Wextra -Werror -DPABL_HOST_BUILD=1 -I"$SCRIPT_DIR/src" \
     "$SCRIPT_DIR/src/misc_hint.c" \
     "$SCRIPT_DIR/src/crypto_util.c" \
     "$SCRIPT_DIR/src/gpt_migrate.c" \
+    "$SCRIPT_DIR/src/noavb_vbh_capture.c" \
     "$REPO_ROOT/src_overlay/Platforms/QcomModulePkg/Library/avb/NoAvbStockVbhRecord.c" \
     -pthread -ldl -lz \
     -o "$BUILD_DIR/test_pabld_misc_cli"
@@ -349,7 +350,7 @@ with tempfile.TemporaryDirectory() as td:
         aux = bytearray(aux_raw.ljust(aux_sz, b"\x00"))
         auth_sz = 64 if alg else 0
         _st.pack_into(">QQI", hdr, 12, auth_sz, aux_sz, alg)
-        _st.pack_into(">QQQQ", hdr, 32, 0, 32 if alg else 0, 32, 0)
+        _st.pack_into(">QQQQ", hdr, 32, 0, 32 if alg else 0, 32 if alg else 0, 0)
         _st.pack_into(">QQ", hdr, 64, pk_off, len(pk))
         _st.pack_into(">QQ", hdr, 96, 0, len(descs_p))
         _st.pack_into(">I", hdr, 120, flags)
@@ -445,6 +446,180 @@ with tempfile.TemporaryDirectory() as td:
         f.seek(0x3000)
         hdr_magic, hdr_ver, hdr_flags = _st.unpack("<IHH", f.read(8))
     assert hdr_magic == 0x32485650 and hdr_ver == 2 and hdr_flags == 0x0003, (hex(hdr_magic), hdr_ver, hdr_flags)
+
+    # End-to-end ported/modified ROM rebuild-vbh guardrails, synthesis, backup preservation, and restore
+    rb_sys = subprocess.run([pabld_host, "reboot-system", "--no-reboot"],
+                            capture_output=True, text=True, check=True)
+    assert "skipped" in rb_sys.stdout, rb_sys.stdout
+
+    # Guardrail 1a: AVB2 mode (vbmeta_a present) MUST be blocked before touching disk
+    avb2_check = subprocess.run(
+        [pabld_host, "rebuild-vbh", "--dry-run", "--json", "--slot", "a",
+         "--part-dir", vbh_pdir, "--misc-file", vbh_misc],
+        capture_output=True, text=True, check=True,
+    )
+    avb2_j = json.loads(avb2_check.stdout)
+    assert avb2_j["eligible"] is False and avb2_j["block_code"] == "avb2_mode", avb2_j
+    avb2_apply = subprocess.run(
+        [pabld_host, "rebuild-vbh", "--apply", "--json", "--slot", "a",
+         "--part-dir", vbh_pdir, "--misc-file", vbh_misc],
+        capture_output=True, text=True,
+    )
+    assert avb2_apply.returncode != 0, avb2_apply.stdout
+
+    # Guardrail 1b: Legacy hole GPT (neither vbmeta_a nor xbmeta_a) MUST be blocked
+    port_pdir = os.path.join(td, "port_parts")
+    port_bdir = os.path.join(td, "port_backups")
+    port_misc = os.path.join(td, "port_misc.img")
+    os.makedirs(port_pdir, exist_ok=True)
+    with open(port_misc, "wb") as f:
+        f.write(b"\x00" * 65536)
+    hole_check = subprocess.run(
+        [pabld_host, "rebuild-vbh", "--dry-run", "--json", "--slot", "a",
+         "--part-dir", port_pdir, "--misc-file", port_misc, "--backup-dir", port_bdir],
+        capture_output=True, text=True, check=True,
+    )
+    hole_j = json.loads(hole_check.stdout)
+    assert hole_j["eligible"] is False and hole_j["block_code"] == "legacy_hole_gpt", hole_j
+
+    # Guardrail 2: No OEM public key anywhere -> blocked to protect KeyMint static-fallback RoT
+    blank_flags3 = _mk_avb0(b"", b"", alg=0, flags=3).ljust(65536, b"\x00")
+    blank_sha = hashlib.sha256(blank_flags3).hexdigest()
+    with open(os.path.join(port_pdir, "xbmeta_a.img"), "wb") as f:
+        f.write(blank_flags3)
+    nopk_check = subprocess.run(
+        [pabld_host, "rebuild-vbh", "--dry-run", "--json", "--slot", "a",
+         "--part-dir", port_pdir, "--misc-file", port_misc, "--backup-dir", port_bdir],
+        capture_output=True, text=True, check=True,
+    )
+    nopk_j = json.loads(nopk_check.stdout)
+    assert nopk_j["eligible"] is False and nopk_j["block_code"] == "no_oem_pubkey", nopk_j
+
+    # Populate ported ROM layout:
+    # - xbmeta_a & vbmeta_system_a have flags=3 ALG_NONE blank vbmeta
+    # - vbmeta_b holds genuine OEM public key (pk_root)
+    # - boot_a has unsigned custom ANDROID! v4 header without AVBf footer
+    # - dtbo_a has valid flags=0 AVBf footer
+    with open(os.path.join(port_pdir, "vbmeta_system_a.img"), "wb") as f:
+        f.write(blank_flags3)
+    with open(os.path.join(port_pdir, "vbmeta_b.img"), "wb") as f:
+        f.write(top_avb.ljust(65536, b"\x00"))
+    custom_boot = bytearray(65536)
+    custom_boot[0:8] = b"ANDROID!"
+    _st.pack_into("<II", custom_boot, 40, 4, ((15 << 14) << 11) | ((26 << 4) | 10))
+    with open(os.path.join(port_pdir, "boot_a.img"), "wb") as f:
+        f.write(custom_boot)
+    dtbo_avb = _mk_avb0(pk_rec)
+    with open(os.path.join(port_pdir, "dtbo_a.img"), "wb") as f:
+        f.write(_wrap_footer(b"DTBO_DATA", dtbo_avb))
+
+    port_env = os.environ.copy()
+    port_env["PABL_TEST_VBH_LIVE_DIGEST"] = ""
+    port_env["PABL_TEST_VBH_LIVE_VERITY"] = ""
+
+    dry_r = subprocess.run(
+        [pabld_host, "rebuild-vbh", "--dry-run", "--json", "--slot", "a",
+         "--part-dir", port_pdir, "--misc-file", port_misc, "--backup-dir", port_bdir],
+        env=port_env, capture_output=True, text=True, check=True,
+    )
+    dry_j = json.loads(dry_r.stdout)
+    assert dry_j["eligible"] is True and dry_j["needs_rebuild"] is True, dry_j
+    assert dry_j["diagnose_code"] == "ver_disabled" and dry_j["current_top_flags"] == 3, dry_j
+    assert dry_j["oem_pk_source"] == "vbmeta_b", dry_j
+    assert dry_j["oem_pk_sha256"] == hashlib.sha256(pk_root).hexdigest(), dry_j
+    assert dry_j["chained_partitions"] == ["dtbo"] and dry_j["slice_count"] == 2, dry_j
+    preview_digest = dry_j["cmdline_digest"]
+    assert len(preview_digest) == 64 and any(c != "0" for c in preview_digest), dry_j
+
+    # Apply one-shot synthesis
+    app_r = subprocess.run(
+        [pabld_host, "rebuild-vbh", "--apply", "--json", "--slot", "a",
+         "--part-dir", port_pdir, "--misc-file", port_misc, "--backup-dir", port_bdir],
+        env=port_env, capture_output=True, text=True, check=True,
+    )
+    app_j = json.loads(app_r.stdout)
+    assert app_j["ok"] is True and app_j["already_synthesized"] is True, app_j
+    assert app_j["reboot_pending"] is True and app_j["diagnose_code"] == "reboot_pending", app_j
+    assert app_j["cmdline_digest"] == preview_digest, (app_j["cmdline_digest"], preview_digest)
+    assert app_j["backup_available"] is True and app_j["backup_orig_sha256"] == blank_sha, app_j
+
+    # Re-applying with --force must preserve the pre-synthesis original backup, not overwrite it
+    app2_r = subprocess.run(
+        [pabld_host, "rebuild-vbh", "--apply", "--force", "--json", "--slot", "a",
+         "--part-dir", port_pdir, "--misc-file", port_misc, "--backup-dir", port_bdir],
+        env=port_env, capture_output=True, text=True, check=True,
+    )
+    app2_j = json.loads(app2_r.stdout)
+    assert app2_j["backup_orig_sha256"] == blank_sha, app2_j
+
+    # Simulate post-reboot with matching live bootconfig props -> synthesized_ok
+    booted_env = port_env.copy()
+    booted_env["PABL_TEST_VBH_LIVE_DIGEST"] = preview_digest
+    booted_env["PABL_TEST_VBH_LIVE_VERITY"] = "enforcing"
+    ok_r = subprocess.run(
+        [pabld_host, "rebuild-vbh", "--dry-run", "--json", "--slot", "a",
+         "--part-dir", port_pdir, "--misc-file", port_misc, "--backup-dir", port_bdir],
+        env=booted_env, capture_output=True, text=True, check=True,
+    )
+    ok_j = json.loads(ok_r.stdout)
+    assert ok_j["diagnose_code"] == "synthesized_ok" and ok_j["needs_rebuild"] is False, ok_j
+    assert ok_j["reboot_pending"] is False and ok_j["already_synthesized"] is True, ok_j
+
+    # Restore original flags=3 vbmeta and verify byte-exact restoration
+    res_r = subprocess.run(
+        [pabld_host, "rebuild-vbh", "--restore", "--json", "--slot", "a",
+         "--part-dir", port_pdir, "--misc-file", port_misc, "--backup-dir", port_bdir],
+        env=port_env, capture_output=True, text=True, check=True,
+    )
+    res_j = json.loads(res_r.stdout)
+    assert res_j["ok"] is True and res_j["backup_available"] is False, res_j
+    assert res_j["diagnose_code"] == "ver_disabled" and res_j["needs_rebuild"] is True, res_j
+    assert open(os.path.join(port_pdir, "xbmeta_a.img"), "rb").read() == blank_flags3
+
+    # Hex-patched flags=3 stock vbmeta (tampered flags byte without recalculating AVB0 hash) -> top_invalid
+    tampered_flags3 = bytearray(top_avb.ljust(65536, b"\x00"))
+    tampered_flags3[123] = 0x03
+    with open(os.path.join(port_pdir, "xbmeta_a.img"), "wb") as f:
+        f.write(tampered_flags3)
+    tamp_r = subprocess.run(
+        [pabld_host, "rebuild-vbh", "--dry-run", "--json", "--slot", "a",
+         "--part-dir", port_pdir, "--misc-file", port_misc, "--backup-dir", port_bdir],
+        env=port_env, capture_output=True, text=True, check=True,
+    )
+    tamp_j = json.loads(tamp_r.stdout)
+    assert tamp_j["eligible"] is True and tamp_j["diagnose_code"] == "top_invalid", tamp_j
+    assert tamp_j["oem_pk_source"] == "vbmeta_b", tamp_j
+
+    # Stock-OK protection: intact non-synthesized stock chain refuses accidental rebuild without --force
+    stock_noavb_dir = os.path.join(td, "stock_noavb_parts")
+    os.makedirs(stock_noavb_dir, exist_ok=True)
+    for fn, blob in (("xbmeta_a.img", top_avb.ljust(65536, b"\x00")),
+                     ("boot_a.img", boot_img_full),
+                     ("recovery_a.img", rec_img_full),
+                     ("vbmeta_system_a.img", sys_avb.ljust(65536, b"\x00"))):
+        with open(os.path.join(stock_noavb_dir, fn), "wb") as f:
+            f.write(blob)
+    stock_misc = os.path.join(td, "stock_noavb_misc.img")
+    with open(stock_misc, "wb") as f:
+        f.write(b"\x00" * 65536)
+    subprocess.run([pabld_host, "sync-vbh", "--slot", "a", "--misc-file", stock_misc,
+                    "--part-dir", stock_noavb_dir], check=True, capture_output=True, text=True)
+    stock_env = port_env.copy()
+    stock_env["PABL_TEST_VBH_LIVE_DIGEST"] = exp_vbh
+    stock_env["PABL_TEST_VBH_LIVE_VERITY"] = "enforcing"
+    stk_dry = subprocess.run(
+        [pabld_host, "rebuild-vbh", "--dry-run", "--json", "--slot", "a",
+         "--part-dir", stock_noavb_dir, "--misc-file", stock_misc],
+        env=stock_env, capture_output=True, text=True, check=True,
+    )
+    stk_j = json.loads(stk_dry.stdout)
+    assert stk_j["diagnose_code"] == "stock_ok" and stk_j["needs_rebuild"] is False, stk_j
+    stk_refuse = subprocess.run(
+        [pabld_host, "rebuild-vbh", "--apply", "--json", "--slot", "a",
+         "--part-dir", stock_noavb_dir, "--misc-file", stock_misc],
+        env=stock_env, capture_output=True, text=True,
+    )
+    assert stk_refuse.returncode != 0, stk_refuse.stdout
 
     r = subprocess.run([pabld_host, "config-get", "--json", "--config-file", missing_cfg],
                        capture_output=True, text=True, check=True)

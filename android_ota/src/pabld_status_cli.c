@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "pabld_status_cli.h"
 #include "common.h"
+#include "noavb_vbh_capture.h"
 #include "pabld_baseline.h"
 #include "pabld_config.h"
 #include "pabld_misc_ops.h"
@@ -10,6 +11,7 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -848,23 +850,49 @@ int pabld_cmd_status(void)
         PABL_NO_AVB_VBH_STORE vstore;
         int vst = PABL_NO_AVB_VBH_STATE_EMPTY;
         char verr[128] = {0};
+        int top_synth = 0;
+        if (slot == 0 || slot == 1) {
+            const char *tpart = (slot == 0) ? "xbmeta_a" : "vbmeta_b";
+            char tdev[PATH_MAX] = {0};
+            if (pabld_resolve_real_part_dev(tpart, tdev, sizeof(tdev)) == 0) {
+                int tfd = open(tdev, O_RDONLY | O_CLOEXEC);
+                if (tfd >= 0) {
+                    uint8_t *tbuf = (uint8_t *)malloc(PABL_AVB_VBMETA_MAX_SIZE);
+                    if (tbuf) {
+                        ssize_t tn = pread(tfd, tbuf, PABL_AVB_VBMETA_MAX_SIZE, 0);
+                        if (tn >= (ssize_t)PABL_AVB_VBMETA_HEADER_SIZE) {
+                            top_synth = pabl_avb_is_synthesized_vbmeta(tbuf, (size_t)tn);
+                        }
+                        free(tbuf);
+                    }
+                    close(tfd);
+                }
+            }
+        }
         if (pabld_read_misc_vbh_store_path(NULL, &vstore, &vst, verr, sizeof(verr)) == 0 &&
             vst == PABL_NO_AVB_VBH_STATE_VALID && slot >= 0 && slot <= 1 &&
             (vstore.Slots[slot].Flags & PABL_NO_AVB_VBH_FLAG_VALID) != 0U) {
-            char vhex[129];
-            if ((vstore.Slots[slot].Flags & PABL_NO_AVB_VBH_FLAG_SHA512) != 0U) {
-                pabl_sha512_hex(vstore.Slots[slot].CmdlineDigest, vhex);
+            if ((vstore.Slots[slot].Flags & PABL_NO_AVB_VBH_FLAG_VER_DISABLED) != 0U) {
+                printf("AVB2 VBHash (misc): VERIFICATION_DISABLED (slot%s flags=0x%x; empty ro.boot.vbmeta.digest - use WebUI or 'pabld rebuild-vbh --apply')\n",
+                       pabld_slot_suffix(slot), vstore.Slots[slot].TopVbmetaFlags);
             } else {
-                pabl_sha256_hex(vstore.Slots[slot].CmdlineDigest, vhex);
+                char vhex[129];
+                if ((vstore.Slots[slot].Flags & PABL_NO_AVB_VBH_FLAG_SHA512) != 0U) {
+                    pabl_sha512_hex(vstore.Slots[slot].CmdlineDigest, vhex);
+                } else {
+                    pabl_sha256_hex(vstore.Slots[slot].CmdlineDigest, vhex);
+                }
+                int match = (live_digest[0] != '\0' && strcasecmp(live_digest, vhex) == 0);
+                int chain_ok = ((vstore.Slots[slot].Flags & PABL_NO_AVB_VBH_FLAG_CHAIN_OK) != 0U) ? 1 : 0;
+                printf("AVB2 VBHash (misc): VALID (slot%s src=%s slices=%u size=%u alg=%s chain_ok=%d live_match=%s verity=%s)\n",
+                       pabld_slot_suffix(slot),
+                       top_synth ? "SYNTHESIZED(NO_AVB)" : "STOCK",
+                       vstore.Slots[slot].SliceCount, vstore.Slots[slot].VbhSize,
+                       PablNoAvbAlgHashName(vstore.Slots[slot].AlgorithmType),
+                       chain_ok,
+                       match ? "YES" : (live_digest[0] ? "MISMATCH" : "PENDING_REBOOT"),
+                       live_verity[0] ? live_verity : "unset");
             }
-            int match = (live_digest[0] != '\0' && strcasecmp(live_digest, vhex) == 0);
-            int chain_ok = ((vstore.Slots[slot].Flags & PABL_NO_AVB_VBH_FLAG_CHAIN_OK) != 0U) ? 1 : 0;
-            printf("AVB2 VBHash (misc): VALID (slot%s slices=%u size=%u alg=%s chain_ok=%d live_match=%s verity=%s)\n",
-                   pabld_slot_suffix(slot), vstore.Slots[slot].SliceCount, vstore.Slots[slot].VbhSize,
-                   PablNoAvbAlgHashName(vstore.Slots[slot].AlgorithmType),
-                   chain_ok,
-                   match ? "YES" : (live_digest[0] ? "MISMATCH" : "N/A"),
-                   live_verity[0] ? live_verity : "unset");
         } else {
             printf("AVB2 VBHash (misc): %s (live_size=%s verity=%s)\n",
                    (vst == PABL_NO_AVB_VBH_STATE_CORRUPT) ? "CORRUPT" : "NOT_SYNCED",

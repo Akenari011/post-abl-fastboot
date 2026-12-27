@@ -187,6 +187,15 @@ int main(void)
         assert(pabld_eval_vbh_badge_ok(1, NULL, &vst_mock, PABL_NO_AVB_VBH_STATE_VALID, exp_d, "enforcing") == 1);
         assert(pabld_eval_vbh_badge_ok(1, NULL, &vst_mock, PABL_NO_AVB_VBH_STATE_VALID, exp_d, "disabled") == 0);
         assert(pabld_eval_vbh_badge_ok(1, NULL, &vst_mock, PABL_NO_AVB_VBH_STATE_VALID, "0000", "enforcing") == 0);
+        assert(pabld_eval_vbh_badge_ok(1, NULL, &vst_mock, PABL_NO_AVB_VBH_STATE_VALID,
+                                       "0000000000000000000000000000000000000000000000000000000000000000",
+                                       "enforcing") == 0);
+        /* VERIFICATION_DISABLED (flags=3 on ported/modified ROMs) must NOT report false-green VBHash OK */
+        vst_mock.Slots[1].Flags |= PABL_NO_AVB_VBH_FLAG_VER_DISABLED;
+        assert(pabld_eval_vbh_badge_ok(1, NULL, &vst_mock, PABL_NO_AVB_VBH_STATE_VALID, exp_d, "enforcing") == 0);
+        assert(pabld_eval_vbh_badge_ok(1, NULL, &vst_mock, PABL_NO_AVB_VBH_STATE_VALID, "", "") == 0);
+        assert(pabld_eval_vbh_badge_ok(0, "_b", &vst_mock, PABL_NO_AVB_VBH_STATE_VALID, "", "") == 0);
+        vst_mock.Slots[1].Flags &= (uint16_t)~PABL_NO_AVB_VBH_FLAG_VER_DISABLED;
         vst_mock.Slots[1].Flags |= PABL_NO_AVB_VBH_FLAG_HT_DISABLED;
         assert(pabld_eval_vbh_badge_ok(1, NULL, &vst_mock, PABL_NO_AVB_VBH_STATE_VALID, exp_d, "disabled") == 1);
         vst_mock.Slots[1].Flags &= (uint16_t)~PABL_NO_AVB_VBH_FLAG_CHAIN_OK;

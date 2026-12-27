@@ -383,22 +383,39 @@ int pabld_eval_vbh_badge_ok(int active_slot, const char *migrated_slot_opt,
         const PABL_NO_AVB_VBH_SLOT_RECORD *trec = &store->Slots[target_slot];
         return ((store->Flags & pres) != 0U &&
                 (trec->Flags & PABL_NO_AVB_VBH_FLAG_VALID) != 0U &&
-                (trec->Flags & PABL_NO_AVB_VBH_FLAG_CHAIN_OK) != 0U) ? 1 : 0;
+                (trec->Flags & PABL_NO_AVB_VBH_FLAG_CHAIN_OK) != 0U &&
+                (trec->Flags & PABL_NO_AVB_VBH_FLAG_VER_DISABLED) == 0U) ? 1 : 0;
     }
 
     if (active_slot != 0 && active_slot != 1) {
         return 0;
     }
+    if (migrated_slot_opt && migrated_slot_opt[0]) {
+        /* handled above */
+    }
     uint16_t pres = (active_slot == 0) ? PABL_NO_AVB_STORE_FLAG_SLOT_A : PABL_NO_AVB_STORE_FLAG_SLOT_B;
     const PABL_NO_AVB_VBH_SLOT_RECORD *rec = &store->Slots[active_slot];
     if ((store->Flags & pres) == 0U ||
         (rec->Flags & PABL_NO_AVB_VBH_FLAG_VALID) == 0U ||
-        (rec->Flags & PABL_NO_AVB_VBH_FLAG_CHAIN_OK) == 0U) {
+        (rec->Flags & PABL_NO_AVB_VBH_FLAG_CHAIN_OK) == 0U ||
+        (rec->Flags & PABL_NO_AVB_VBH_FLAG_VER_DISABLED) != 0U) {
         return 0;
     }
 
-    if ((rec->Flags & PABL_NO_AVB_VBH_FLAG_VER_DISABLED) != 0U) {
-        return 1;
+    if (!live_digest || !live_digest[0]) {
+        return 0;
+    }
+    {
+        int any_nonzero = 0;
+        for (const char *p = live_digest; *p; p++) {
+            if (*p != '0') {
+                any_nonzero = 1;
+                break;
+            }
+        }
+        if (!any_nonzero) {
+            return 0;
+        }
     }
 
     char exp_hex[129];
@@ -407,7 +424,7 @@ int pabld_eval_vbh_badge_ok(int active_slot, const char *migrated_slot_opt,
     } else {
         pabl_sha256_hex(rec->CmdlineDigest, exp_hex);
     }
-    if (!live_digest || !live_digest[0] || strcasecmp(live_digest, exp_hex) != 0) {
+    if (strcasecmp(live_digest, exp_hex) != 0) {
         return 0;
     }
 

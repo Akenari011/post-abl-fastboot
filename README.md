@@ -188,6 +188,7 @@ python3 scripts/verify_rebuilt_images.py --device-spec sm8750/lenovo-tb522
 - [一加设备适配速查](docs/adaptation/oneplus.md)：适配文档骨架。
 - [平台适配与底层补丁](docs/platform-adaptation.md)：内存映射、高分屏帧缓冲适配、Post-ABL DXE 驱动补丁与多硅片厂商解耦架构。
 - [启动流程、菜单与分区状态管理](docs/boot-and-partition-management.md)：BDS 启动链路、PMIC 定向重启、`misc` 持久化标志、VerifiedBoot 状态与 A/B 槽位保护。
+- [`misc` 分区布局与空间规划](docs/misc-partition-layout.md)：`misc` 分区完整字节偏移映射表、各 PABL-FB 结构体内部保留空间、剩余容量统计与新增功能分配核查清单。
 - [重启方式矩阵](docs/reboot-matrix.md)：按默认启动目标（PABL-FB / Android / UEFI ESP）拆分的各模式间切换与重启速查表。
 - [NO_AVB 场景下的 Android 引导实现与限制](docs/android-no-avb-boot.md)：无 `vbmeta` 槽位下引导 Android 与密钥上下文对齐说明。
 - [Android 层 OTA 兼容与自动迁移方案](docs/android_ota/android-ota-bridge.md)：基于无损尾随内核格式、可配置分区策略、多设备清单与瞬态注入的系统更新桥接方案。

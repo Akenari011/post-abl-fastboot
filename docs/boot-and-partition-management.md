@@ -60,16 +60,18 @@ BDS 阶段移除多余启动项，直接引导 `LinuxLoader.efi`。Fastboot 主�
 
 ## `misc` 分区布局与启动提示
 
-UFS `misc` 分区按偏移物理隔离各类跨层状态（结构体字段与 CRC32 校验细节见对应头文件）：
+UFS `misc` 分区按偏移物理隔离各类跨层状态（完整字节偏移表、内部保留字段、剩余空间与扩展分配核查清单详见 [`misc` 分区布局与空间规划](misc-partition-layout.md)）：
 
 | 偏移 | 区域 / 结构 | 读写方 | 用途 |
 | --- | --- | --- | --- |
 | `0x0000` | AOSP BCB | 标准 / PABL-FB | `Recovery` 与 `FastbootD` 引导标志 |
-| `0x1000` | `POST_ABL_MISC_CFG`（`'PABL'`） | PABL-FB 读写 | 默认启动目标（`pabl` / `esp` / `android`）、屏幕日志开关、早期内核日志开关（`ramoops`）、界面语言、`AVB2 Passthrough` / `NO_AVB ORANGE` 开关、一次性跳转标志（启动后即清零） |
+| `0x1000` | `POST_ABL_MISC_CFG`（`'PABL'`） | PABL-FB 读写 / `pabld` 读写 | 默认启动目标（`pabl` / `esp` / `android`）、屏幕日志开关、早期内核日志开关（`ramoops`）、界面语言、`AVB2 Passthrough` / `NO_AVB ORANGE` 开关、一次性跳转标志（启动后即清零） |
 | `0x2000` | `PABL_UPDATE_HINT`（`'PABU'`） | `pabld` 写 / PABL-FB 只读 | 远端最新版本与忽略版本，驱动开机更新提示横幅与菜单 `[Update: ...]` 标记 |
 | `0x2100` | `PABL_RTC_ANCHOR`（`'PABR'`） | `pabld` 写 / PABL-FB 只读 | 配合 PMIC RTC 原始计数器推算本地时间，在 `00:00–05:59` 显示深夜刷机提示（无锚点或异常时静默跳过） |
 | `0x2200` | `PABL_BOOT_VER_STAMP`（`'PABV'`） | PABL-FB 写 / `pabld` 只读 | 跨层传递当前 PABL-FB 版本，避免向全局可读的 `ro.boot.*` 暴露引导器特征（内容未变时跳过写盘） |
-| `0x8000` | Virtual A/B | Android | 原厂保留 |
+| `0x3000` | `PABL_NO_AVB_VBH_STORE`（`'PVH2'`） | `pabld` 写 / PABL-FB 只读 | NO_AVB 场景下 A/B 双槽原厂整链 VerifiedBootHash 协调记录（兼容升级旧版 `'PVH1'`） |
+| `0x4000` | AOSP `WIPE_PACKAGE` | Android `uncrypt` / Recovery | A/B 设备恢复出厂与擦除暂存区（原厂保留） |
+| `0x8000` | AOSP `SYSTEM_SPACE`（Virtual A/B 等） | Android | 原厂保留 |
 
 启动判定与提示要点：
 

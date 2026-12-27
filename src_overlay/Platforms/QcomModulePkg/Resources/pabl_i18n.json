@@ -706,12 +706,12 @@
     "zh": "此选择不会永久锁定设备，可随时选择「立即重新阅读条款」或重启后再决定。\n\n"
   },
   "STR_GUI_HDR_TAGLINE": {
-    "en": "The Fastboot runs after your stock ABL  |  Vol +/-: Browse  |  Power: Select",
-    "zh": "运行于原厂 ABL 之后的 Fastboot  |  音量键: 浏览  |  电源键: 确认"
+    "en": "Post-ABL Fastboot (PABL-FB) for %a",
+    "zh": "Post-ABL Fastboot (PABL-FB) for %a"
   },
   "STR_GUI_BC_MAIN": {
-    "en": "PABL-FB > Main Menu",
-    "zh": "PABL-FB > 主菜单"
+    "en": "Main Menu",
+    "zh": "主菜单"
   },
   "STR_GUI_BC_REBOOT": {
     "en": "PABL-FB > Reboot Options",

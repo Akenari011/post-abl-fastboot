@@ -12,6 +12,7 @@
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PablCanvas.h>
 #include <Library/PablI18n.h>
+#include <Library/PcdLib.h>
 #include <Library/PrintLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Protocol/EFIPmicRtc.h>
@@ -1383,6 +1384,8 @@ PablCanvasDrawBreedHeaderForLang (
   INT32                         ExtW = 0;
   CONST CHAR8                  *TitleStr;
   CONST CHAR8                  *TagStr;
+  CONST CHAR8                  *BannerModel;
+  CHAR8                         TagBuf[160];
   CONST CHAR8                  *TagSplitSep = NULL;
   BOOLEAN                       SplitTagAtSep = FALSE;
   CHAR8                         RtcBadge[48];
@@ -1394,7 +1397,17 @@ PablCanvasDrawBreedHeaderForLang (
   }
 
   TitleStr    = (BreadcrumbTitle != NULL) ? BreadcrumbTitle : "PABL-FB";
-  TagStr      = PablStrForLang (Lang, STR_GUI_HDR_TAGLINE);
+  BannerModel = (CONST CHAR8 *)FixedPcdGetPtr (PcdSmbiosSystemModel);
+  if ((BannerModel == NULL) || (BannerModel[0] == '\0')) {
+    BannerModel = (CONST CHAR8 *)FixedPcdGetPtr (PcdABLProduct);
+  }
+  if ((BannerModel == NULL) || (BannerModel[0] == '\0')) {
+    BannerModel = "Unknown";
+  }
+  AsciiSPrint (TagBuf, sizeof (TagBuf),
+               PablStrForLang (Lang, STR_GUI_HDR_TAGLINE),
+               BannerModel);
+  TagStr      = TagBuf;
   TitleFontPx = Ctx->FontTitlePx;
   TagFontPx   = Ctx->FontSloganPx;
   BadgeFontPx = (Ctx->ScreenW >= Ctx->ScreenH)

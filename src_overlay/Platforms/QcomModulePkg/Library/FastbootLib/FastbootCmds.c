@@ -190,6 +190,7 @@ STATIC CHAR8 LogDisplayStr[MAX_RSP_SIZE] = "yes";
 STATIC CHAR8 RecordEarlyKlogStr[8] = "no";
 STATIC CHAR8 BootWdogVarStr[24] = "off (default)";
 STATIC CHAR8 UiLangVarStr[8] = "en";
+STATIC CHAR8 UiModeVarStr[16] = "auto";
 STATIC CHAR8 Avb2PassthroughVarStr[8] = "no";
 STATIC CHAR8 NoAvbOrangeVarStr[8] = "no";
 STATIC CHAR8 NoAvbSupportedVarStr[8] = "yes";
@@ -3336,6 +3337,13 @@ RefreshUiLangVar (VOID)
 }
 
 STATIC VOID
+RefreshUiModeVar (VOID)
+{
+  AsciiStrCpyS (UiModeVarStr, sizeof (UiModeVarStr),
+                GetUiProfileName (GetUiProfileConfig ()));
+}
+
+STATIC VOID
 RefreshVbModeVars (VOID)
 {
   AsciiStrCpyS (Avb2PassthroughVarStr, sizeof (Avb2PassthroughVarStr),
@@ -3357,9 +3365,10 @@ RefreshPostAblMiscVars (VOID)
                 IsRecordEarlyKlogEnabled () ? "yes" : "no");
   RefreshBootWdogVar ();
   RefreshUiLangVar ();
+  RefreshUiModeVar ();
   RefreshVbModeVars ();
   RefreshTrailingBootVars ();
-  RefreshFastbootMenuLanguage ();
+  RefreshFastbootUiProfile ();
 }
 
 STATIC BOOLEAN
@@ -5967,6 +5976,59 @@ CmdOemSetUiLang (CONST CHAR8 *Arg, VOID *Data, UINT32 Size)
   FastbootOkay (RspBuf);
 }
 
+STATIC VOID
+CmdOemSetUiMode (CONST CHAR8 *Arg, VOID *Data, UINT32 Size)
+{
+  CHAR8       ArgBuf[32];
+  CHAR8       RspBuf[MAX_RSP_SIZE];
+  CONST CHAR8 *Ptr;
+  UINT8       NewProfile;
+  EFI_STATUS  Status;
+
+  if ((Arg != NULL) && (Arg[0] != '\0') && (Arg[0] != ' ')) {
+    FastbootFail ("Unknown command");
+    return;
+  }
+
+  if ((Arg == NULL) || (Arg[0] == '\0')) {
+    AsciiSPrint (RspBuf, sizeof (RspBuf), "ui-mode: %a",
+                 GetUiProfileName (GetUiProfileConfig ()));
+    FastbootOkay (RspBuf);
+    return;
+  }
+
+  Ptr = OemArgTrim (Arg, ArgBuf, sizeof (ArgBuf));
+  if (*Ptr == '\0') {
+    AsciiSPrint (RspBuf, sizeof (RspBuf), "ui-mode: %a",
+                 GetUiProfileName (GetUiProfileConfig ()));
+    FastbootOkay (RspBuf);
+    return;
+  }
+
+  if (AsciiStriCmp (Ptr, "auto") == 0) {
+    NewProfile = PABL_UI_PROFILE_AUTO;
+  } else if (AsciiStriCmp (Ptr, "minimal") == 0) {
+    NewProfile = PABL_UI_PROFILE_MINIMAL;
+  } else if (AsciiStriCmp (Ptr, "console") == 0) {
+    NewProfile = PABL_UI_PROFILE_CONSOLE;
+  } else {
+    FastbootFail ("Usage: fastboot oem set-ui-mode <auto|minimal|console>");
+    return;
+  }
+
+  Status = SetUiProfileConfig (NewProfile);
+  if (EFI_ERROR (Status)) {
+    FastbootFail ("Failed to persist ui-mode to misc");
+    return;
+  }
+
+  RefreshUiModeVar ();
+  RefreshFastbootUiProfile ();
+  AsciiSPrint (RspBuf, sizeof (RspBuf), "ui-mode: %a (persistent)",
+               GetUiProfileName (NewProfile));
+  FastbootOkay (RspBuf);
+}
+
 #if (defined(ENABLE_DEVICE_CRITICAL_LOCK_UNLOCK_CMDS) ||                       \
      defined(ENABLE_UPDATE_PARTITIONS_CMDS))
 STATIC UINT8
@@ -7108,6 +7170,7 @@ FastbootCommandSetup (IN VOID *Base, IN UINT64 Size)
       {"oem record-early-klog", CmdOemRecordEarlyKlog},
       {"oem set-primary-boot", CmdOemSetPrimaryBoot},
       {"oem set-ui-lang", CmdOemSetUiLang},
+      {"oem set-ui-mode", CmdOemSetUiMode},
       {"oem allow-rpmb-operations", CmdOemAllowRpmbOperations},
       {"oem rpmb-info", CmdOemRpmbInfo},
       {"oem clearindex", CmdOemClearIndex},
@@ -7158,6 +7221,8 @@ FastbootCommandSetup (IN VOID *Base, IN UINT64 Size)
   FastbootPublishVar ("boot-wdog", BootWdogVarStr);
   RefreshUiLangVar ();
   FastbootPublishVar ("ui-lang", UiLangVarStr);
+  RefreshUiModeVar ();
+  FastbootPublishVar ("ui-mode", UiModeVarStr);
   RefreshTermsStatusVar ();
   FastbootPublishVar ("terms-status", TermsStatusVarStr);
   FastbootPublishVar ("stock-restore-targets",

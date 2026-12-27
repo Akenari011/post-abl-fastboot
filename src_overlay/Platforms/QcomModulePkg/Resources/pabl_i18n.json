@@ -1056,5 +1056,97 @@
   "STR_GUI_WARN_HEADER": {
     "en": "[!] CRITICAL OPERATION CONFIRMATION",
     "zh": "[!] 关键操作确认"
+  },
+  "STR_GUI_TILE_LOGS": {
+    "en": "System Logs",
+    "zh": "系统日志"
+  },
+  "STR_GUI_DESC_LOGS": {
+    "en": "Inspect live MU_RING_LOG or previous warm-reset boot log (64 KiB ring)",
+    "zh": "查看实时 MU_RING_LOG 或上次热重启前日志（64 KiB 环形缓冲）"
+  },
+  "STR_GUI_BC_LOGS": {
+    "en": "PABL-FB / System Logs",
+    "zh": "PABL-FB / 系统日志"
+  },
+  "STR_GUI_LOGS_LIVE": {
+    "en": "LIVE",
+    "zh": "实时"
+  },
+  "STR_GUI_LOGS_PREV": {
+    "en": "PREV",
+    "zh": "上次"
+  },
+  "STR_GUI_LOGS_TAIL": {
+    "en": "TAIL",
+    "zh": "跟随"
+  },
+  "STR_GUI_LOGS_EMPTY": {
+    "en": "Ring log buffer is empty or unavailable.",
+    "zh": "环形日志缓冲区为空或不可用。"
+  },
+  "STR_GUI_LOGS_HINT_3KEY": {
+    "en": "Vol+: Page Up  |  Vol-: Page Down  |  Power: Back",
+    "zh": "音量+: 上翻  |  音量-: 下翻  |  电源: 返回"
+  },
+  "STR_GUI_SET_UI_MODE": {
+    "en": "UI Mode",
+    "zh": "界面模式"
+  },
+  "STR_GUI_DESC_SET_UI_MODE_FMT": {
+    "en": "Cycle Fastboot UI profile: Auto -> Minimal -> Console (Current: %a)",
+    "zh": "切换 Fastboot 界面模式：自动 -> 精简 -> 控制台（当前: %a）"
+  },
+  "STR_UI_PROFILE_AUTO": {
+    "en": "Auto",
+    "zh": "自动"
+  },
+  "STR_UI_PROFILE_MINIMAL": {
+    "en": "Minimal",
+    "zh": "精简"
+  },
+  "STR_UI_PROFILE_CONSOLE": {
+    "en": "Console",
+    "zh": "控制台"
+  },
+  "STR_UI_PROFILE_FANCY": {
+    "en": "Fancy",
+    "zh": "增强"
+  },
+  "STR_UI_MIN_BADGE": {
+    "en": "MINIMAL",
+    "zh": "精简"
+  },
+  "STR_UI_MIN_NO_KEYPAD": {
+    "en": "NO KEYPAD",
+    "zh": "无按键"
+  },
+  "STR_UI_MIN_NO_KEYPAD_HINT": {
+    "en": "No keypad detected - use USB fastboot commands",
+    "zh": "未检测到物理按键 - 请通过 USB fastboot 命令操作"
+  },
+  "STR_UI_MIN_BTN_START": {
+    "en": "Start",
+    "zh": "启动"
+  },
+  "STR_UI_MIN_BTN_REBOOT": {
+    "en": "Reboot",
+    "zh": "重启"
+  },
+  "STR_UI_MIN_BTN_CONSOLE": {
+    "en": "Console UI",
+    "zh": "控制台界面"
+  },
+  "STR_UI_MIN_BTN_POWEROFF": {
+    "en": "Power Off",
+    "zh": "关机"
+  },
+  "STR_UI_MIN_LOG_HDR": {
+    "en": "LIVE LOG (MU_RING_LOG)",
+    "zh": "实时日志 (MU_RING_LOG)"
+  },
+  "STR_UI_MIN_INFO_HDR": {
+    "en": "DEVICE STATUS",
+    "zh": "设备状态"
   }
 }

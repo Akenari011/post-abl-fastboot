@@ -224,7 +224,7 @@
       "category": "cfg",
       "registered_cmds": ["oem toggle-log-display"],
       "usage": "oem toggle-log-display [0|1]",
-      "desc": "Query/toggle LinuxLoader screen log (persistent)"
+      "desc": "Query/toggle bare FbCon early screen log (persistent)"
     },
     {
       "category": "cfg",
@@ -237,6 +237,12 @@
       "registered_cmds": ["oem set-ui-lang"],
       "usage": "oem set-ui-lang [en|zh]",
       "desc": "Query/set Fastboot UI language (persistent)"
+    },
+    {
+      "category": "cfg",
+      "registered_cmds": ["oem set-ui-mode"],
+      "usage": "oem set-ui-mode [auto|minimal|console]",
+      "desc": "Query/set Fastboot UI profile (persistent)"
     },
     {
       "category": "cfg",

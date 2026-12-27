@@ -43,10 +43,17 @@ typedef enum {
   FASTBOOT_MENU_PAGE_REBOOT,
   FASTBOOT_MENU_PAGE_RPMB,
   FASTBOOT_MENU_PAGE_DEVINFO,
+  FASTBOOT_MENU_PAGE_LOGS,
   FASTBOOT_MENU_PAGE_SETTINGS,
   FASTBOOT_MENU_PAGE_TERMS_DECLINED,
   FASTBOOT_MENU_PAGE_MAX
 } FASTBOOT_MENU_PAGE_ID;
+
+#define PABL_UI_PROFILE_AUTO            0U
+#define PABL_UI_PROFILE_MINIMAL         1U
+#define PABL_UI_PROFILE_CONSOLE         2U
+#define PABL_UI_PROFILE_FANCY           3U /* Reserved for Phase 3; falls back to CONSOLE */
+#define PABL_UI_PROFILE_MAX             4U
 
 #define POST_ABL_PRIMARY_BOOT_FASTBOOT  0U
 #define POST_ABL_PRIMARY_BOOT_ESP       1U
@@ -127,6 +134,11 @@ VOID RefreshFastbootTrailingBootInfo (VOID);
 VOID RefreshFastbootRegionInfo (VOID);
 VOID RefreshFastbootSuperInfo (VOID);
 VOID RefreshFastbootMenuLanguage (VOID);
+VOID RefreshFastbootUiProfile (VOID);
+FASTBOOT_MENU_PAGE_ID GetFastbootActivePage (VOID);
+UINT8 GetFastbootActiveUiProfile (VOID);
+VOID ScrollFastbootLogView (IN INT32 DeltaLines, IN BOOLEAN ToTail);
+VOID ToggleFastbootLogSource (VOID);
 EFI_STATUS
 UpdateFastbootOptionItem (UINT32 OptionItem, UINT32 *pLocation);
 EFI_STATUS
@@ -154,6 +166,10 @@ CONST CHAR8 *GetPrimaryBootTargetDisplayName (IN UINT8 Target);
 BOOLEAN IsPrimaryBootEspEnabled (VOID);
 UINT8 GetUiLanguage (VOID);
 EFI_STATUS SetUiLanguage (IN UINT8 Lang);
+UINT8 GetUiProfileConfig (VOID);
+EFI_STATUS SetUiProfileConfig (IN UINT8 Profile);
+CONST CHAR8 *GetUiProfileName (IN UINT8 Profile);
+CONST CHAR8 *GetUiProfileDisplayName (IN UINT8 Profile);
 BOOLEAN IsScreenLogDisplayEnabled (VOID);
 EFI_STATUS SetScreenLogDisplayEnabled (IN BOOLEAN Enabled);
 BOOLEAN IsRecordEarlyKlogEnabled (VOID);

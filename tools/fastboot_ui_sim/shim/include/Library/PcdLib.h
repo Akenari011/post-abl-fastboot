@@ -6,7 +6,10 @@
 #define SIM_PCD_PcdMipiFrameBufferWidth     4096U
 #define SIM_PCD_PcdMipiFrameBufferHeight    4096U
 #define SIM_PCD_PcdMipiFrameBufferPixelBpp  32U
+#define SIM_PCD_PcdPablDefaultUiProfile     2U
+#define SIM_PCD_PcdPablUiProfileMask        0x00000003U
 
+#define FixedPcdGet8(Token)  ((UINT8)(SIM_PCD_##Token))
 #define FixedPcdGet32(Token) SIM_PCD_##Token
 
 CONST VOID *SimGetPcdPtr_PcdSmbiosSystemModel (VOID);

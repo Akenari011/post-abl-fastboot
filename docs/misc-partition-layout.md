@@ -13,7 +13,7 @@ PABL-FB 遵循 AOSP 契约，将持久化数据限定在 `VENDOR_SPACE`（`0x080
 | 区域 | 偏移范围 | 总容量 | 已分配结构体 | 结构体内部保留字节 | 结构体外剩余空间 | 状态与说明 |
 | --- | --- | --- | --- | --- | --- | --- |
 | LBA 0（BCB + 低 2 KiB） | `0x0000 .. 0x0FFF` | `4,096 B`（4 KiB） | — | — | `0 B`（不可用） | AOSP BCB 与 LBA 0 共享尾区，禁止存放 PABL-FB 私有数据 |
-| LBA 1（配置块） | `0x1000 .. 0x1FFF` | `4,096 B`（4 KiB） | `32 B`（0.78%） | `13 B` | `4,064 B`（99.22%） | 立即可用；双端写入均执行 4 KiB RMW |
+| LBA 1（配置块） | `0x1000 .. 0x1FFF` | `4,096 B`（4 KiB） | `32 B`（0.78%） | `12 B` | `4,064 B`（99.22%） | 立即可用；双端写入均执行 4 KiB RMW |
 | LBA 2（跨层元信息块） | `0x2000 .. 0x2FFF` | `4,096 B`（4 KiB） | `256 B`（6.25%） | `87 B` | `3,840 B`（93.75%） | 立即可用（含 `3,520 B` 连续尾区 + `320 B` 间隙）；双端写入均执行 4 KiB RMW |
 | LBA 3（NO_AVB VBH 块） | `0x3000 .. 0x3FFF` | `4,096 B`（4 KiB） | `1,588 B`（38.77%） | `8 B` | `2,508 B`（61.23%） | 暂不可直接复用；当前写路径整块清零且读路径整块判零，需先改造为局部 RMW 后释放 |
 | PABL-FB 核心区小计（LBA 1..3） | `0x1000 .. 0x3FFF` | `12,288 B`（12 KiB） | `1,876 B`（15.27%） | `108 B` | `10,412 B`（84.73%） | 立即可用 `7,904 B`（64.32%）+ 结构体内部保留 `108 B` + 改造后可回收 `2,508 B` |
@@ -29,7 +29,7 @@ PABL-FB 遵循 AOSP 契约，将持久化数据限定在 `VENDOR_SPACE`（`0x080
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | LBA 0 | `0x0000 .. 0x07FF` | `2,048` | AOSP `bootloader_message`（BCB） | 文本命令 | AOSP / 原厂 ABL / PABL-FB 读写 | 按块写 LBA 0 | 系统占用；PABL-FB 仅通过标准 BCB 接口读写 `boot-recovery`、`boot-fastboot`、`--wipe_data`、`ffbm` / `qmmi` 及清理小米 `--show_version_mismatch` |
 | LBA 0 | `0x0800 .. 0x0FFF` | `2,048` | AOSP `VENDOR_SPACE` 低 2 KiB（可选 `bootloader_message_ab`） | — | 原厂 ABL / AOSP 保留 | 与 BCB 共用 LBA 0 | 禁止占用；UFS 4 KiB 写 `WriteToPartition` 写 BCB 时会整扇区覆盖 LBA 0 |
-| LBA 1 | `0x1000 .. 0x101F` | `32` | `POST_ABL_MISC_CFG` / `pabl_misc_cfg_t` | `'PABL'`（`0x4C424150`）/ v1 | PABL-FB 读写；`pabld` 读写（`OneShotAction`） | 安全（双端 4 KiB RMW） | 已占用；结构体含 `13 B` 内部保留字节（`+15..+27`），小布尔/枚举配置优先落在此处 |
+| LBA 1 | `0x1000 .. 0x101F` | `32` | `POST_ABL_MISC_CFG` / `pabl_misc_cfg_t` | `'PABL'`（`0x4C424150`）/ v1 | PABL-FB 读写；`pabld` 读写（`OneShotAction`） | 安全（双端 4 KiB RMW） | 已占用；结构体含 `12 B` 内部保留字节（`+16..+27`），小布尔/枚举配置优先落在此处 |
 | LBA 1 | `0x1020 .. 0x10FF` | `224` | LBA 1 建议扩展缓冲带 | — | 未使用 | 安全（4 KiB RMW） | 建议预留给 `POST_ABL_MISC_CFG` v2 原地扩容；如确认无需扩容也可按 64 B 对齐分配 |
 | LBA 1 | `0x1100 .. 0x1FFF` | `3,840` | LBA 1 空闲区 | — | 未使用 | 安全（4 KiB RMW） | 立即可用；适合存放与 PABL-FB 本地启动/菜单配置相关的扩展结构体 |
 | LBA 2 | `0x2000 .. 0x207F` | `128` | `PABL_UPDATE_HINT` / `pabl_update_hint_t` | `'PABU'`（`0x55424150`）/ v1 | `pabld` 读写；PABL-FB 只读 | 安全（双端 4 KiB RMW） | 已占用；结构体含 `36 B` 内部保留字节（`+88..+123`） |
@@ -52,7 +52,7 @@ PABL-FB 遵循 AOSP 契约，将持久化数据限定在 `VENDOR_SPACE`（`0x080
 ### 1. `POST_ABL_MISC_CFG`（`misc + 0x1000`，`32 B`，魔数 `'PABL'`）
 
 定义位置：
-- UEFI 权威定义：`src_overlay/Platforms/QcomModulePkg/Library/BootLib/MenuKeysDetection.c`
+- UEFI 权威定义：`src_overlay/Platforms/QcomModulePkg/Library/BootLib/PostAblMiscCfg.c`
 - Android 镜像定义：`android_ota/src/common.h`（`pabl_misc_cfg_t`）
 - 模拟器镜像：`tools/fastboot_ui_sim/shim/sim_core.c`
 
@@ -64,12 +64,13 @@ PABL-FB 遵循 AOSP 契约，将持久化数据限定在 `VENDOR_SPACE`（`0x080
 | `+7` | `1 B` | `OneShotAction` | `one_shot_action` | 一次性跳转标志：`0=无`，`1=PABL-FB`，`2=Android`，`3=ESP`（启动消费后立即清零） |
 | `+8` | `1 B` | `DisableScreenLog` | `disable_screen_log` | 屏显日志禁用开关：`0=启用`，`1=禁用` |
 | `+9` | `1 B` | `RecordEarlyKlog` | `record_early_klog` | 早期内核日志（`ramoops`）记录开关：`0=关`，`1=开` |
-| `+10` | `1 B` | `UiLanguage` | `reserved[0]`（未命名） | UI 语言：`0=EN`，`1=ZH` |
-| `+11` | `1 B` | `BootWdogMode` | `reserved[1]`（未命名） | 启动硬件看门狗覆写：`0=默认`，`1=关`，`2=开` |
-| `+12` | `1 B` | `Avb2Passthrough` | `reserved[2]`（未命名） | AVB2 透传模式开关：`0=关`，`1=开` |
-| `+13` | `1 B` | `NoAvbOrangeMode` | `reserved[3]`（未命名） | NO_AVB ORANGE 模式开关：`0=关`，`1=开` |
-| `+14` | `1 B` | `LicenseTermsAccepted` | `reserved[4]`（未命名） | 非商业许可条款已同意标志：`0=未同意`，`1=已同意` |
-| `+15 .. +27` | `13 B` | `Reserved[13]` | `reserved[5..17]` | 结构体内部空闲保留字节（新增 1 字节开关/枚举首选此处） |
+| `+10` | `1 B` | `UiLanguage` | `ui_language` | UI 语言：`0=EN`，`1=ZH` |
+| `+11` | `1 B` | `BootWdogMode` | `boot_wdog_mode` | 启动硬件看门狗覆写：`0=默认`，`1=关`，`2=开` |
+| `+12` | `1 B` | `Avb2Passthrough` | `avb2_passthrough` | AVB2 透传模式开关：`0=关`，`1=开` |
+| `+13` | `1 B` | `NoAvbOrangeMode` | `no_avb_orange_mode` | NO_AVB ORANGE 模式开关：`0=关`，`1=开` |
+| `+14` | `1 B` | `LicenseTermsAccepted` | `license_terms_accepted` | 非商业许可条款已同意标志：`0=未同意`，`1=已同意` |
+| `+15` | `1 B` | `UiProfile` | `ui_profile` | Fastboot UI 模式：`0=Auto`，`1=Minimal`，`2=Console`，`3=Fancy`（预留） |
+| `+16 .. +27` | `12 B` | `Reserved[12]` | `reserved[12]` | 结构体内部空闲保留字节（新增 1 字节开关/枚举首选此处） |
 | `+28 .. +31` | `4 B` | `Crc32` | `crc32` | 对 `+0 .. +27` 计算的 IEEE CRC32 |
 
 维护注意事项：

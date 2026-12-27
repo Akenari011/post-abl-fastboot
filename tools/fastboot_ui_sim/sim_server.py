@@ -55,6 +55,11 @@ C_SOURCES = [
     SHIM_DIR / "sim_oem_dispatch.c",
     SRC_OVERLAY / "Platforms" / "QcomModulePkg" / "Library" / "BootLib" / "DrawUI.c",
     SRC_OVERLAY / "Platforms" / "QcomModulePkg" / "Library" / "BootLib" / "PablCanvas.c",
+    SRC_OVERLAY / "Platforms" / "QcomModulePkg" / "Library" / "BootLib" / "PostAblMiscCfg.c",
+    SRC_OVERLAY / "Platforms" / "QcomModulePkg" / "Library" / "BootLib" / "PablLogReader.c",
+    SRC_OVERLAY / "Platforms" / "QcomModulePkg" / "Library" / "BootLib" / "PablUiModel.c",
+    SRC_OVERLAY / "Platforms" / "QcomModulePkg" / "Library" / "BootLib" / "PablUiConsole.c",
+    SRC_OVERLAY / "Platforms" / "QcomModulePkg" / "Library" / "BootLib" / "PablUiMinimal.c",
     SRC_OVERLAY / "Platforms" / "QcomModulePkg" / "Library" / "BootLib" / "FastbootMenu.c",
     SRC_OVERLAY / "Platforms" / "QcomModulePkg" / "Library" / "BootLib" / "UnlockMenu.c",
     SRC_OVERLAY / "Platforms" / "QcomModulePkg" / "Library" / "BootLib" / "MenuKeysDetection.c",
@@ -100,6 +105,7 @@ SYNC_KEYS_BOOL = (
     "is_unlock_critical",
     "allow_unlock",
     "screen_log_enabled",
+    "keypad_available",
     "update_available",
     "late_night_enabled",
 )
@@ -111,6 +117,7 @@ SYNC_KEYS_INT = (
     "export_height",
     "primary_boot_target",
     "ui_language",
+    "ui_profile",
     "update_ver_code",
     "trailing_boot_kb",
     "trailing_boot_hdr_ver",
@@ -148,7 +155,9 @@ CONFIG_KEY_ORDER = [
     "current_slot",
     "primary_boot_target",
     "ui_language",
+    "ui_profile",
     "screen_log_enabled",
+    "keypad_available",
     "update_available",
     "update_ver_name",
     "update_ver_code",
@@ -351,7 +360,9 @@ def default_config(presets: Dict[str, Dict[str, Any]], device_spec: Optional[str
         "current_slot": "_a",
         "primary_boot_target": 0,
         "ui_language": 0,
+        "ui_profile": 0,
         "screen_log_enabled": True,
+        "keypad_available": True,
         "update_available": False,
         "update_ver_name": "v2.1.0",
         "update_ver_code": 999,
@@ -772,6 +783,7 @@ class SimulatorSession:
         if not rt:
             return
         self.config["ui_language"] = int(rt.get("ui_language", self.config["ui_language"]))
+        self.config["ui_profile"] = int(rt.get("ui_profile", self.config["ui_profile"]))
         self.config["primary_boot_target"] = int(rt.get("primary_boot_target", self.config["primary_boot_target"]))
         self.config["is_unlocked"] = bool(rt.get("is_unlocked", self.config["is_unlocked"]))
         self.config["is_unlock_critical"] = bool(rt.get("is_unlock_critical", self.config["is_unlock_critical"]))

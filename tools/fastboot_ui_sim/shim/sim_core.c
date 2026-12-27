@@ -70,6 +70,28 @@ EFI_GUID gQcomPmicRtcProtocolGuid        = {0x1b596d0d, 0x481f, 0xcb9b, {0xa3, 0
 EFI_GUID gEfiChipInfoProtocolGuid        = {0x61224f9e, 0x7410, 0x4560, {0x94, 0xc0, 0x22, 0x2e, 0x56, 0x10, 0x30, 0x58}};
 EFI_GUID gEfiMiscPartitionGuid           = {0x82acc91f, 0x357c, 0x4a68, {0x9c, 0x8f, 0x68, 0x9e, 0x1b, 0x1a, 0x23, 0xa1}};
 EFI_GUID gEfiQcomVerifiedBootProtocolGuid= {0x8e5eff91, 0x21b6, 0x47d3, {0xaf, 0x2b, 0xc1, 0x5a, 0x01, 0xe0, 0x20, 0xec}};
+EFI_GUID gEfiSimpleTextInputExProtocolGuid = {0xdd9e7534, 0x7762, 0x4698, {0x8c, 0x14, 0xf5, 0x85, 0x17, 0xa6, 0x25, 0xaa}};
+EFI_GUID gEfiSimpleTextInProtocolGuid      = {0x387477c1, 0x69c7, 0x11d2, {0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b}};
+
+/* Virtual MU_RING_LOG memory regions */
+#define SIM_RING_MAGIC       0x474C554DU /* 'MULG' */
+#define SIM_PREV_RING_MAGIC  0x474F4C50U /* 'PLOG' */
+#define SIM_RING_CAPACITY    0xFFF0U
+#define SIM_PREV_RING_OFFSET 0x00110000U
+#define SIM_KLOG_SIZE        0x00120000U
+
+typedef struct {
+  UINT32 Magic;
+  UINT32 WriteIdx;
+  UINT32 TotalWritten;
+  UINT32 Capacity;
+  UINT8  Data[SIM_RING_CAPACITY];
+} SIM_MU_RING_LOG;
+
+static SIM_MU_RING_LOG gSimLiveRing;
+static UINT8           gSimKernelLogRegion[SIM_KLOG_SIZE];
+static BOOLEAN         gSimPrevRingSeeded = FALSE;
+static UINT32          gSimDummyInputProto = 0x5041424CU;
 
 static BOOLEAN GuidEquals (const EFI_GUID *A, const EFI_GUID *B) {
   return (A != NULL) && (B != NULL) && (memcmp (A, B, sizeof (EFI_GUID)) == 0);
@@ -110,7 +132,9 @@ typedef struct {
   CHAR8            CurrentSlot[8];   /* "_a", "_b", "" */
   UINT8            PrimaryBootTarget;
   UINT8            UiLanguage;
+  UINT8            UiProfile;
   BOOLEAN          ScreenLogEnabled;
+  BOOLEAN          KeypadAvailable;
 
   BOOLEAN          UpdateAvailable;
   CHAR8            UpdateVerName[32];
@@ -170,6 +194,37 @@ static void RecordEvent (const char *Msg) {
   }
 }
 
+static void SimRingAppendBytes (SIM_MU_RING_LOG *Ring, UINT32 Magic, const char *Text) {
+  if (!Ring || !Text) return;
+  if (Ring->Magic != Magic || Ring->Capacity != SIM_RING_CAPACITY) {
+    Ring->Magic = Magic;
+    Ring->WriteIdx = 0U;
+    Ring->TotalWritten = 0U;
+    Ring->Capacity = SIM_RING_CAPACITY;
+  }
+  while (*Text != '\0') {
+    UINT32 idx = Ring->WriteIdx % SIM_RING_CAPACITY;
+    Ring->Data[idx] = (UINT8)(*Text++);
+    Ring->WriteIdx = (idx + 1U) % SIM_RING_CAPACITY;
+    Ring->TotalWritten++;
+  }
+}
+
+static void EnsureSimPrevRingSeeded (void) {
+  if (gSimPrevRingSeeded) return;
+  gSimPrevRingSeeded = TRUE;
+  SIM_MU_RING_LOG *prev = (SIM_MU_RING_LOG *)(gSimKernelLogRegion + SIM_PREV_RING_OFFSET);
+  memset (prev, 0, sizeof (*prev));
+  SimRingAppendBytes (prev, SIM_PREV_RING_MAGIC,
+    "[0001] PABL-FB previous boot ring (warm reset)\n"
+    "[0002] Init: UEFI RESV live ring sealed to Kernel Log + 0x110000\n"
+    "[0003] Storage: UFS LU4 GPT validated (slot=_a)\n"
+    "[0004] WARN: Battery voltage check borderline (3680 mV)\n"
+    "[0005] ERROR: Previous boot triggered warm reset reason=0x04\n"
+    "[0006] AVB: Trailing boot image parsed OK (NO_AVB mode)\n"
+    "[0007] Reboot: entering Post-ABL Fastboot diagnostics\n");
+}
+
 static void PushRecentLog (const char *Text) {
   const char *p = Text;
   char line[256];
@@ -178,6 +233,9 @@ static void PushRecentLog (const char *Text) {
   if (Text == NULL) {
     return;
   }
+
+  EnsureSimPrevRingSeeded ();
+  SimRingAppendBytes (&gSimLiveRing, SIM_RING_MAGIC, Text);
 
   while (*p != '\0') {
     char ch = *p++;
@@ -610,6 +668,7 @@ VOID ArmDisableInterrupts (VOID) {}
 VOID ArmEnableInterrupts (VOID) {}
 VOID *WriteBackDataCacheRange (IN VOID *Address, IN UINTN Length) { (void)Length; return Address; }
 VOID *WriteBackInvalidateDataCacheRange (IN VOID *Address, IN UINTN Length) { (void)Length; return Address; }
+VOID *InvalidateDataCacheRange (IN VOID *Address, IN UINTN Length) { (void)Length; return Address; }
 UINTN MicroSecondDelay (IN UINTN MicroSeconds) { (void)MicroSeconds; return 0; }
 UINT64 GetTimerCountms (VOID) { return gSimTimerMs; }
 
@@ -626,6 +685,20 @@ EFI_STATUS LocateMemoryMapAreaByName (
     snprintf (MemoryDescriptor->Name, sizeof (MemoryDescriptor->Name), "%s", MemoryMapAreaName);
     MemoryDescriptor->Address = (UINT64)(uintptr_t)gDisplayMem;
     MemoryDescriptor->Length = SIM_FB_ARENA_BYTES;
+    return EFI_SUCCESS;
+  }
+  if (strcmp (MemoryMapAreaName, "UEFI RESV") == 0) {
+    EnsureSimPrevRingSeeded ();
+    snprintf (MemoryDescriptor->Name, sizeof (MemoryDescriptor->Name), "%s", MemoryMapAreaName);
+    MemoryDescriptor->Address = (UINT64)(uintptr_t)&gSimLiveRing;
+    MemoryDescriptor->Length = sizeof (gSimLiveRing);
+    return EFI_SUCCESS;
+  }
+  if (strcmp (MemoryMapAreaName, "Kernel Log") == 0) {
+    EnsureSimPrevRingSeeded ();
+    snprintf (MemoryDescriptor->Name, sizeof (MemoryDescriptor->Name), "%s", MemoryMapAreaName);
+    MemoryDescriptor->Address = (UINT64)(uintptr_t)gSimKernelLogRegion;
+    MemoryDescriptor->Length = sizeof (gSimKernelLogRegion);
     return EFI_SUCCESS;
   }
   return EFI_NOT_FOUND;
@@ -1007,6 +1080,12 @@ static EFI_STATUS EFIAPI SimLocateProtocol (
   }
   if (GuidEquals (Protocol, &gEfiChipInfoProtocolGuid)) {
     *Interface = &gChipInfoProtocol;
+    return EFI_SUCCESS;
+  }
+  if (gCfg.KeypadAvailable &&
+      (GuidEquals (Protocol, &gEfiSimpleTextInputExProtocolGuid) ||
+       GuidEquals (Protocol, &gEfiSimpleTextInProtocolGuid))) {
+    *Interface = &gSimDummyInputProto;
     return EFI_SUCCESS;
   }
   return EFI_NOT_FOUND;
@@ -1566,8 +1645,23 @@ static void SyncConfigToVirtualStorage (void) {
              strcmp (gCfg.SceneMode, "fastboot_declined") == 0)
                 ? 0U
                 : 1U;
+  cfg[15] = gCfg.UiProfile;
   uint32_t crc = CalcCrc32Bytes (cfg, 28);
   memcpy (cfg + 28, &crc, 4);
+
+  /* Seed realistic live MU_RING_LOG lines so Logs tab and Minimal UI show rich output */
+  if (gSimLiveRing.TotalWritten < 32U) {
+    PushRecentLog ("[00.01] PABL-FB EarlyInit: MU_RING_LOG online (64 KiB @ UEFI RESV)\n");
+    PushRecentLog ("[00.08] Memory: DDR5 trained, Display Reserved GOP ready\n");
+    PushRecentLog ("[00.14] Storage: UFS LU4 GPT verified, active slot=_a\n");
+    PushRecentLog ("[00.21] Misc: PABL cfg v1 CRC OK (primary=0, terms=1)\n");
+    PushRecentLog ("[00.29] RTC: Anchor PBR1 loaded from misc+0x2100\n");
+    PushRecentLog ("[00.35] WARN: Sample warning line for semantic coloring check\n");
+    PushRecentLog ("[00.42] Super: liblp metadata healthy (7 dynamic partitions)\n");
+    PushRecentLog ("[00.49] ERROR: Sample error line for semantic coloring check\n");
+    PushRecentLog ("[00.54] USB: Fastboot gadget enumerated, waiting for host\n");
+    PushRecentLog ("[00.60] UI: Backend initialized, FbCon direct write suppressed\n");
+  }
 
   /* PABL_UPDATE_HINT at 0x2000 (128 bytes) */
   if (gCfg.UpdateAvailable) {
@@ -1849,6 +1943,9 @@ static void EmitStateJson (BOOLEAN Ok, const char *ErrMsg) {
                          : PablI18nGetLanguage ();
   printf (",\"ui_language\":%u,\"active_ui_language\":%u,\"primary_boot_target\":%u",
           GetUiLanguage (), activeLang, GetPrimaryBootTarget ());
+  printf (",\"ui_profile\":%u,\"active_ui_profile\":%u,\"keypad_available\":%s",
+          GetUiProfileConfig (), GetFastbootActiveUiProfile (),
+          gCfg.KeypadAvailable ? "true" : "false");
   printf (",\"terms_accepted\":%s,\"terms_declined\":%s,\"terms_delay_elapsed\":%s",
           IsLicenseTermsAccepted () ? "true" : "false",
           IsLicenseTermsDeclined () ? "true" : "false",
@@ -1915,7 +2012,9 @@ static void InitDefaultConfig (UINT32 W, UINT32 H, const char *FbPath) {
   snprintf (gCfg.CurrentSlot, sizeof (gCfg.CurrentSlot), "_a");
   gCfg.PrimaryBootTarget = POST_ABL_PRIMARY_BOOT_FASTBOOT;
   gCfg.UiLanguage = PABL_UI_LANG_EN;
+  gCfg.UiProfile = PABL_UI_PROFILE_AUTO;
   gCfg.ScreenLogEnabled = TRUE;
+  gCfg.KeypadAvailable = TRUE;
 
   gCfg.UpdateAvailable = FALSE;
   snprintf (gCfg.UpdateVerName, sizeof (gCfg.UpdateVerName), "v2.1.0");
@@ -1989,7 +2088,9 @@ static void SetConfigKV (const char *Key, const char *Val) {
     snprintf (gCfg.CurrentSlot, sizeof (gCfg.CurrentSlot), "%s", strcmp (Val, "non-AB") == 0 ? "" : Val);
   } else if (strcmp (Key, "primary_boot_target") == 0) gCfg.PrimaryBootTarget = (UINT8)strtoul (Val, NULL, 10);
   else if (strcmp (Key, "ui_language") == 0) gCfg.UiLanguage = (UINT8)strtoul (Val, NULL, 10);
+  else if (strcmp (Key, "ui_profile") == 0) gCfg.UiProfile = (UINT8)strtoul (Val, NULL, 10);
   else if (strcmp (Key, "screen_log_enabled") == 0) gCfg.ScreenLogEnabled = ParseBoolVal (Val);
+  else if (strcmp (Key, "keypad_available") == 0) gCfg.KeypadAvailable = ParseBoolVal (Val);
   else if (strcmp (Key, "update_available") == 0) gCfg.UpdateAvailable = ParseBoolVal (Val);
   else if (strcmp (Key, "update_ver_name") == 0) snprintf (gCfg.UpdateVerName, sizeof (gCfg.UpdateVerName), "%s", Val);
   else if (strcmp (Key, "update_ver_code") == 0) gCfg.UpdateVerCode = (UINT32)strtoul (Val, NULL, 10);

@@ -446,8 +446,17 @@ def verify_universal_core(
     assert b"[M3/5]" not in ll_pe and b"[M4/5]" not in ll_pe and b"[M5b/5]" not in ll_pe, (
         f"{img_path.name}: LinuxLoader still contains debug milestone wait banners"
     )
-    assert b"\v[Fastboot] Log output confined to bottom 1/3" in ll_pe, (
-        f"{img_path.name}: LinuxLoader missing bottom 1/3 Fastboot log window banner"
+    assert b"\v[Fastboot] Log output confined to bottom 1/3" not in ll_pe, (
+        f"{img_path.name}: LinuxLoader still contains legacy bottom 1/3 Fastboot split banner"
+    )
+    assert b"oem set-ui-mode" in ll_pe and b"ui-mode" in ll_pe, (
+        f"{img_path.name}: LinuxLoader missing oem set-ui-mode / ui-mode getvar"
+    )
+    assert b"MINIMAL" in ll_pe and b"LIVE LOG (MU_RING_LOG)" in ll_pe, (
+        f"{img_path.name}: LinuxLoader missing Minimal UI strings"
+    )
+    assert b"PABL-FB / System Logs" in ll_pe, (
+        f"{img_path.name}: LinuxLoader missing Console System Logs tab strings"
     )
 
     expected_vidpid = struct.pack("<HH", 0x18D1, 0xD00D)

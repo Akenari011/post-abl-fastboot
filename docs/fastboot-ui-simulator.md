@@ -8,7 +8,12 @@ Fastboot UI 渲染模拟器用于在宿主机（Windows / Linux / WSL2）上直�
 
 - `src_overlay/Platforms/QcomModulePkg/Library/BootLib/PablCanvas.c`（32-bpp 离屏帧缓冲与脏矩形 `GOP->Blt` 提交、基于 RTC 锚点的 Breed 日夜双色主题、`DejaVuSansMono` + `DroidSansFallbackFull` 36px `4-bit` 灰度双线性抗锯齿文字排版、矢量品牌 Logo 与磁贴几何图标绘制）
 - `src_overlay/Platforms/QcomModulePkg/Library/BootLib/DrawUI.c`（开机画面备份恢复与第一屏 `Y = 76%` 纯黑底抗锯齿叠加提示横幅）
-- `src_overlay/Platforms/QcomModulePkg/Library/BootLib/FastbootMenu.c`（横屏横向 / 竖屏纵向自适应等尺寸反色高亮 Metro 大磁贴主菜单、`Reboot Options` / `RPMB Options` / `PABL Settings` 二级磁贴页、`Device Info` 逐行对齐场宽键值信息页、恢复原厂受限页及动态状态刷新）
+- `src_overlay/Platforms/QcomModulePkg/Library/BootLib/PostAblMiscCfg.c`（`misc` 分区 `PABL` / `PABU` / `PABR` / `PABV` 持久化读写与 `UiProfile` 配置）
+- `src_overlay/Platforms/QcomModulePkg/Library/BootLib/PablLogReader.c`（64 KiB `MU_RING_LOG` 实时与上次热重启环形日志只读解析）
+- `src_overlay/Platforms/QcomModulePkg/Library/BootLib/PablUiModel.c`（设备信息收集、页面模型构建、按键探测与 UI 模式解析）
+- `src_overlay/Platforms/QcomModulePkg/Library/BootLib/PablUiConsole.c`（全屏 Breed/Metro 控制台后端与 `System Logs` 分页视图）
+- `src_overlay/Platforms/QcomModulePkg/Library/BootLib/PablUiMinimal.c`（单屏精简诊断界面：状态摘要 + 实时日志尾随）
+- `src_overlay/Platforms/QcomModulePkg/Library/BootLib/FastbootMenu.c`（UI 协调器，在后端与按键状态机之间分发）
 - `src_overlay/Platforms/QcomModulePkg/Library/BootLib/UnlockMenu.c`（Breed 警告框 + 底部纵向双矩形按钮确认页：Bootloader 解锁/回锁、关键分区解锁/回锁、RPMB 清零防回滚、切换区域锁、校验启动模式切换，以及带标题栏右上角语言切换钮的首次启动用户许可协议页）
 - `src_overlay/Platforms/QcomModulePkg/Library/BootLib/MenuKeysDetection.c`（按键导航状态机、主启动目标与语言切换、`misc` 配置持久化）
 - `src_overlay/Platforms/QcomModulePkg/Library/PablI18nLib/PablI18nLib.c`（中英双语字符串表与 `4-bit` 抗锯齿 ASCII/CJK 字形查询）
@@ -78,7 +83,7 @@ python tools/fastboot_ui_sim/imagefv_extract.py TB522_Readback_+2/GeekFlashTool_
 - RTC 日夜双色主题与深夜提示：勾选启用 RTC 锚点后，`07:00` 至 `17:59` 自动渲染 Breed 浅色控制台主题，其余时段或未启用 RTC 锚点时渲染纯黑底深色主题，`00:00` 至 `05:59` 同时激活深夜刷机提示；面板提供一键切换无锚点深色、日间浅色（12:00）、夜间深色（21:00）与深夜（02:30）快捷按钮
 - 厂商 OEM 能力开关：`oem_library`（`lenovo` / `xiaomi` / `null`）、`has_oemowninfo`、`has_rpmb_region`、`has_boardid_dxe`、`has_bl_unlock_sn`、`supports_no_avb` 等
 - 自定义演示串号与版本：可自由填写脱敏演示用的 `Banner Model`、`Product Name`、`Serialno / GSN`、`PSerialno`、`Build Display ID` 及模拟 OTA 更新提示
-- 设备状态与日志窗：支持切换 `Secure Boot`、`Device Unlocked`、`Unlock Critical`、`FRP OEM Unlock`、`Current Slot`、`Primary Boot OS`、`UI Language`、`Trailing Boot` 状态、`Super Partition` 状态、电池电压告警以及底部 1/3 串口日志窗开关
+- 设备状态与日志窗：支持切换 `UI Profile`（`auto` / `minimal` / `console`）、`Keypad Available`（模拟无按键自动回退 `minimal`）、`Secure Boot`、`Device Unlocked`、`Unlock Critical`、`FRP OEM Unlock`、`Current Slot`、`Primary Boot OS`、`UI Language`、`Trailing Boot` 状态、`Super Partition` 状态、电池电压告警以及底部 1/3 串口日志窗开关
 
 菜单内通过方向键与 Enter 触发的状态变化（例如切换语言、切换默认启动系统、切换 FRP OEM 开关、确认解锁/回锁或切换 RPMB 区域）会反向同步回右侧面板。
 

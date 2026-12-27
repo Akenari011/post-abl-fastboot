@@ -11,5 +11,7 @@ extern EFI_GUID gQcomPmicRtcProtocolGuid;
 extern EFI_GUID gEfiChipInfoProtocolGuid;
 extern EFI_GUID gEfiMiscPartitionGuid;
 extern EFI_GUID gEfiQcomVerifiedBootProtocolGuid;
+extern EFI_GUID gEfiSimpleTextInputExProtocolGuid;
+extern EFI_GUID gEfiSimpleTextInProtocolGuid;
 
 #endif /* _SIM_AUTOGEN_H_ */

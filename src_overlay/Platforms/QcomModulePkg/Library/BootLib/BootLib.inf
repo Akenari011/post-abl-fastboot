@@ -30,6 +30,11 @@
 	BootStats.c
 	DrawUI.c
 	PablCanvas.c
+	PostAblMiscCfg.c
+	PablLogReader.c
+	PablUiModel.c
+	PablUiConsole.c
+	PablUiMinimal.c
 	MenuKeysDetection.c
 	UnlockMenu.c
 	FastbootMenu.c
@@ -106,9 +111,11 @@
 	gEfiUfsLU7Guid
 	gEfiNvme0Guid
 	gPablAblFdtHobGuid
+	gQcomKeypadDeviceGuid
 
 [Protocols]
 	gEfiSimpleTextInputExProtocolGuid
+	gEfiSimpleTextInProtocolGuid
 	gEfiBlockIoProtocolGuid
 	gEfiLoadedImageProtocolGuid
 	gEfiDevicePathToTextProtocolGuid
@@ -165,6 +172,8 @@
 	gQcomTokenSpaceGuid.PcdPablNoAvbSupported
 	gQcomTokenSpaceGuid.PcdPablSuperRequiredPartitions
 	gQcomTokenSpaceGuid.PcdPablDeclinedRestoreTargets
+	gQcomTokenSpaceGuid.PcdPablDefaultUiProfile
+	gQcomTokenSpaceGuid.PcdPablUiProfileMask
 
 [Depex]
 	TRUE

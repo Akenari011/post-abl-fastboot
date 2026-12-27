@@ -394,7 +394,6 @@ RenderPortraitMetroTile (
   INT32                         RightLimitX;
   UINT32                        TitleFontPx;
   INT32                         TitleLineH;
-  INT32                         DescLineH;
   CHAR8                         IdxStr[12];
 
   ResolveMetroTileColors (
@@ -470,88 +469,21 @@ RenderPortraitMetroTile (
   TitleX = IconX + IconSz + PadX;
   TitleFontPx = Ctx->FontTileTitlePx;
   TitleLineH = (INT32)PablCanvasLineHeight (TitleFontPx);
-  DescLineH = (INT32)PablCanvasLineHeight (Ctx->FontSmallPx);
 
   if (RightLimitX > (TitleX + 24)) {
-    INT32   MaxTitleW = RightLimitX - TitleX;
-    BOOLEAN ShowSubDesc = (Tile->Desc[0] != '\0') &&
-                          (H >= (TitleLineH + DescLineH + 22));
-
-    if (ShowSubDesc) {
-      INT32  TitleBlockH = TitleLineH;
-      UINT32 SingleTitleW = PablCanvasMeasureText (Tile->Title, TitleFontPx, TRUE);
-      INT32  DescMaxLines =
-          (H >= (TitleLineH + (DescLineH * 2) + 32)) ? 2 : 1;
-      INT32  DescMaxH = (DescLineH * DescMaxLines) + (DescMaxLines * 2) + 2;
-      INT32  DescBlockH;
-      INT32  BlockGap = 4;
-      INT32  TotalTextH;
-      INT32  BlockTopY;
-
-      if (((INT32)SingleTitleW > MaxTitleW) &&
-          (H >= ((TitleLineH * 2) + DescLineH + 28))) {
-        TitleBlockH = PablCanvasDrawTextWrapped (
-            NULL, 0, 0, MaxTitleW, (TitleLineH * 2) + 4,
-            Tile->Title, TitleFontPx, TRUE, TitleCol, 2, TRUE);
-      }
-
-      if (DescMaxLines == 2) {
-        INT32 UnboundedDescH = PablCanvasDrawTextWrapped (
-            NULL, 0, 0, MaxTitleW, DescMaxH + (DescLineH * 4),
-            Tile->Desc, Ctx->FontSmallPx, FALSE, SubCol, 2, TRUE);
-        if (UnboundedDescH > DescMaxH) {
-          DescMaxLines = 1;
-        }
-      }
-
-      if (DescMaxLines == 1) {
-        DescBlockH = DescLineH;
-      } else {
-        DescBlockH = PablCanvasDrawTextWrapped (
-            NULL, 0, 0, MaxTitleW, DescMaxH,
-            Tile->Desc, Ctx->FontSmallPx, FALSE, SubCol, 2, TRUE);
-        if (DescBlockH <= 0) {
-          DescBlockH = DescLineH;
-        }
-      }
-
-      TotalTextH = TitleBlockH + BlockGap + DescBlockH;
-      BlockTopY = Y + ((H - TotalTextH) / 2);
-
-      if (TitleBlockH > TitleLineH) {
-        PablCanvasDrawTextWrapped (
-            Ctx, TitleX, BlockTopY, MaxTitleW, TitleBlockH + 4,
-            Tile->Title, TitleFontPx, TRUE, TitleCol, 2, FALSE);
-      } else {
-        PablCanvasDrawTextEllipsis (
-            Ctx, TitleX, BlockTopY, MaxTitleW,
-            Tile->Title, TitleFontPx, TRUE, TitleCol);
-      }
-
-      if (DescMaxLines == 1) {
-        PablCanvasDrawTextEllipsis (
-            Ctx, TitleX, BlockTopY + TitleBlockH + BlockGap, MaxTitleW,
-            Tile->Desc, Ctx->FontSmallPx, FALSE, SubCol);
-      } else {
-        PablCanvasDrawTextWrapped (
-            Ctx, TitleX, BlockTopY + TitleBlockH + BlockGap,
-            MaxTitleW, DescMaxH,
-            Tile->Desc, Ctx->FontSmallPx, FALSE, SubCol, 2, FALSE);
-      }
+    INT32  MaxTitleW = RightLimitX - TitleX;
+    UINT32 SingleW = PablCanvasMeasureText (Tile->Title, TitleFontPx, TRUE);
+    if (((INT32)SingleW <= MaxTitleW) || (H < ((TitleLineH * 2) + 12))) {
+      PablCanvasDrawTextEllipsis (Ctx, TitleX, Y + ((H - TitleLineH) / 2),
+                                  MaxTitleW, Tile->Title,
+                                  TitleFontPx, TRUE, TitleCol);
     } else {
-      UINT32 SingleW = PablCanvasMeasureText (Tile->Title, TitleFontPx, TRUE);
-      if (((INT32)SingleW <= MaxTitleW) || (H < ((TitleLineH * 2) + 12))) {
-        PablCanvasDrawTextEllipsis (Ctx, TitleX, Y + ((H - TitleLineH) / 2),
-                                    MaxTitleW, Tile->Title,
-                                    TitleFontPx, TRUE, TitleCol);
-      } else {
-        INT32 WrapH = PablCanvasDrawTextWrapped (
-            NULL, 0, 0, MaxTitleW, H - 10, Tile->Title,
-            TitleFontPx, TRUE, TitleCol, 2, TRUE);
-        PablCanvasDrawTextWrapped (
-            Ctx, TitleX, Y + ((H - WrapH) / 2), MaxTitleW, H - 10,
-            Tile->Title, TitleFontPx, TRUE, TitleCol, 2, FALSE);
-      }
+      INT32 WrapH = PablCanvasDrawTextWrapped (
+          NULL, 0, 0, MaxTitleW, H - 10, Tile->Title,
+          TitleFontPx, TRUE, TitleCol, 2, TRUE);
+      PablCanvasDrawTextWrapped (
+          Ctx, TitleX, Y + ((H - WrapH) / 2), MaxTitleW, H - 10,
+          Tile->Title, TitleFontPx, TRUE, TitleCol, 2, FALSE);
     }
   }
 }

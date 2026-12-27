@@ -86,6 +86,6 @@ APRIORI DXE {
   INF $(PACKAGE_NAME)/Device/$(TARGET_DEVICE)/Binaries/QcomPkg/Drivers/SecRSADxe/SecRSADxe.inf
   INF $(PACKAGE_NAME)/Device/$(TARGET_DEVICE)/Binaries/QcomPkg/Drivers/VerifiedBootDxe/VerifiedBootDxe.inf
   INF $(PACKAGE_NAME)/Device/$(TARGET_DEVICE)/Binaries/QcomPkg/Drivers/RmVmDxe/RmVmDxe.inf
-  INF $(PACKAGE_NAME)/Device/$(TARGET_DEVICE)/Binaries/QcomPkg/Drivers/QRKSDxe/QRKSDxe.inf
+  # QRKSDxe omitted post-ABL (avoids TZ GPTListener callback with stale XBL BlkIo handle)
 }
 # Skipped unknown APRIORI GUIDs (absent in uefi_app FV): 32f19685-046b-4f36-a328-7a87ded96fd9, 1c04f529-0612-4319-9315-b2e75c16810a, 1b52138d-3fa3-4e50-b958-20887353f809, 569ea0de-b557-4043-84cf-01103fe516e5

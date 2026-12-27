@@ -62,7 +62,7 @@ tar -xzf <rom.tgz> -C extracted_rom_min --strip-components=2 --wildcards --occur
    - SM8750 `Pakala` 平台若 `XBLCore` 仍位于 `0xA7001F38` 且 `SchedIntf`/`SecDtb` 正常解析，可直接复用 `PakalaPkg/Library/SecProtocolFinderLib/SecProtocolFinderLib.inf`。
 2. 提取原厂 DXE 驱动包与 `APRIORI.inc`：
    - 按 `scripts/unpack_and_extract.py` 中的 `QCOM_INF_PATHS` 映射表，从目标机型的 `uefi.elf` 中逐一提取每个驱动的 PE32（`.efi`）与 `DXE_DEPEX`（`.depex`），生成对应 `.inf` 及 `DXE.dsc.inc`、`DXE.inc`。
-   - 常规 Post-ABL 适配不加载 `GlinkDxe`（GUID `7942a7eb-b7d5-4e2e-b908-831e4de55b58`），以避免在 `ExitBootServices` 阶段触发冲突。
+   - 常规 Post-ABL 适配不加载 `GlinkDxe`（GUID `7942a7eb-b7d5-4e2e-b908-831e4de55b58`）与 `QRKSDxe`（GUID `3cf7f36e-5a97-496a-bb4b-d4f9937fa311`），分别避免在 `ExitBootServices` 阶段触发冲突以及在启动期触发 TZ `GPTListener`（命令 `0x402`）回调解引用原厂 XBL 阶段残留的 32 位 `EFI_BLOCK_IO_PROTOCOL*` 句柄导致缺页崩溃。
    - 若设备使用外置 I2C 电量计或需要电压/充电阈值检查，需同步提取 `EXFG`（或同类电量计驱动）、`QcomChargerDxeLA` 与 `ChargerExDxe`，并按原厂 `APRIORI` 顺序编排 `APRIORI.inc`（如 `I2CDxe` -> `EXFG` -> `SPMIDxe` -> `PmicDxe` -> `UsbPwrCtrlDxe` -> `QcomChargerDxeLA` -> `ChargerExDxe` -> `UsbfnDwc3Dxe`）。
    - 核对 `FontDxe`（GUID `ed15ffd5-bc96-4107-9118-95366600188e`）是否存在于原厂 `uefi.elf`：若原厂未打包 `FontDxe`（例如小米 SM8750 系列机型），必须直接引用仓库内置的开源实现 `AndromedaPkg/Driver/FontDxe/FontDxe.inf`（注册 `sysfont2x`..`sysfont8x` HII 窄体 ASCII 字库），并在 `APRIORI.inc` 中置于 `HiiDatabaseDxe` 之后、`BdsDxe` 之前，禁止从其他机型复制闭源 `FontDxe.efi`。
    - Android 原厂固件不含 ACPI 表时，`ACPI/DSDT.aml` 直接使用 36 字节开源合法 ACPI `DSDT` 头部桩，禁止从第三方 WoA 或 MTP 包复制闭源 `DSDT.aml`。

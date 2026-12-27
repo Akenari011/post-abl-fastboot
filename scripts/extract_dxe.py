@@ -851,6 +851,162 @@ def is_cache_valid(out_dir: Path, cfg: dict, manifest: dict) -> bool:
     return True
 
 
+def try_reconcile_subset_cache(
+    out_dir: Path,
+    device_spec: str,
+    cfg: dict,
+    manifest: dict,
+    catalog: dict,
+) -> bool:
+    """Prune newly-omitted DXEs from an already-verified baseline cache without re-unpacking ROMs.
+
+    Succeeds only when the existing stamp matches the locked baseline hashes, patch count, and
+    patched DXE hashes, every currently active manifest artifact already exists on disk with its
+    verified SHA-256, and every extra cached file belongs exclusively to a driver listed in
+    verify.omitted_dxe_guids.
+    """
+    stamp_path = out_dir / STAMP_FILENAME
+    if not stamp_path.is_file():
+        return False
+    try:
+        stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+
+    ext_cfg = cfg.get("firmware_extract") or {}
+    vcfg = cfg.get("verify") or {}
+    baseline_version = str(ext_cfg.get("baseline_version") or "").strip()
+    expected_uefi_sha256 = str(ext_cfg.get("uefi_elf_sha256") or "").strip().lower()
+    expected_vb_sha256 = str(ext_cfg.get("vendor_boot_sha256") or "").strip().lower()
+    expected_dtb_sha256 = str(ext_cfg.get("android_dtb_sha256") or "").strip().lower()
+    expected_raw_count = ext_cfg.get("expected_raw_files_count")
+    patched_sha_map = {
+        k: str(v).lower() for k, v in (ext_cfg.get("patched_dxe_sha256") or {}).items()
+    }
+    patch_table = dict(vcfg.get("dxe_binary_patches") or {})
+    required_raw_files = list(vcfg.get("required_raw_files") or [])
+    rel_dtb_out = resolve_intermediate_dtb_relpath(cfg)
+
+    if stamp.get("device_spec") != device_spec or stamp.get("baseline_version") != baseline_version:
+        return False
+    if str(stamp.get("uefi_elf_sha256") or "").lower() != expected_uefi_sha256:
+        return False
+    vb_old = stamp.get("vendor_boot_sha256")
+    if expected_vb_sha256 and vb_old is not None and str(vb_old).lower() != expected_vb_sha256:
+        return False
+    if stamp.get("patched_dxe_count") != len(patch_table):
+        return False
+
+    stamp_files: dict[str, str] = {
+        str(k): str(v).lower() for k, v in (stamp.get("files") or {}).items()
+    }
+    if not stamp_files:
+        return False
+
+    new_files: dict[str, str] = {}
+    for drv_dir, guid_l, rel_inf in manifest["dxe_specs"]:
+        inf_posix = PurePosixPath(rel_inf).as_posix()
+        inf_rel = f"Binaries/{inf_posix}"
+        mod_dir_rel = PurePosixPath(inf_rel).parent.as_posix()
+        stem = PurePosixPath(rel_inf).stem
+        efi_rel = f"{mod_dir_rel}/{stem}.efi"
+        depex_rel = f"{mod_dir_rel}/{stem}.depex"
+        if efi_rel not in stamp_files or inf_rel not in stamp_files:
+            return False
+        if drv_dir in patch_table:
+            if drv_dir not in patched_sha_map or stamp_files[efi_rel] != patched_sha_map[drv_dir]:
+                return False
+        has_depex = depex_rel in stamp_files
+        exp_inf_sha = sha256_bytes(generate_inf_text(stem, guid_l, has_depex).encode("utf-8"))
+        if stamp_files[inf_rel] != exp_inf_sha:
+            return False
+        new_files[efi_rel] = stamp_files[efi_rel]
+        if has_depex:
+            new_files[depex_rel] = stamp_files[depex_rel]
+        new_files[inf_rel] = stamp_files[inf_rel]
+
+    raw_names: set[str] = set()
+    for _fguid, _ui_name, raw_rel, _where in manifest["freeform_specs"]:
+        r_rel = f"Binaries/RawFiles/{raw_rel}"
+        if r_rel not in stamp_files:
+            return False
+        new_files[r_rel] = stamp_files[r_rel]
+        raw_names.add(raw_rel)
+
+    if "uefiplat.cfg" not in raw_names or any(r not in raw_names for r in required_raw_files):
+        return False
+    if isinstance(expected_raw_count, int) and len(raw_names) != expected_raw_count:
+        return False
+
+    if rel_dtb_out is not None:
+        dtb_rel = PurePosixPath(rel_dtb_out).as_posix()
+        if str(stamp.get("android_dtb_sha256") or "").lower() != expected_dtb_sha256:
+            return False
+        if dtb_rel not in stamp_files or stamp_files[dtb_rel] != expected_dtb_sha256:
+            return False
+        new_files[dtb_rel] = stamp_files[dtb_rel]
+
+    for rel_str, exp_sha in new_files.items():
+        fpath = out_dir / Path(rel_str)
+        if not fpath.is_file() or sha256_bytes(fpath.read_bytes()) != exp_sha:
+            return False
+
+    disk_rels: set[str] = set()
+    for sub_name in ("Binaries", "DeviceTreeBlob"):
+        sub_dir = out_dir / sub_name
+        if sub_dir.is_dir():
+            for item in sub_dir.rglob("*"):
+                if item.is_file():
+                    disk_rels.add(item.relative_to(out_dir).as_posix())
+
+    extra_rels = (set(stamp_files.keys()) | disk_rels) - set(new_files.keys())
+    if not extra_rels:
+        return False
+
+    omitted_guids = {normalize_guid(g) for g in (vcfg.get("omitted_dxe_guids") or [])}
+    dirs_to_prune: set[Path] = set()
+    for extra_rel in extra_rels:
+        parts = PurePosixPath(extra_rel).parts
+        if len(parts) != 5 or parts[:3] != ("Binaries", "QcomPkg", "Drivers"):
+            return False
+        drv_dir, fname = parts[3], parts[4]
+        f_p = PurePosixPath(fname)
+        if f_p.suffix.lower() not in (".efi", ".depex", ".inf"):
+            return False
+        try:
+            guid_l = resolve_driver_guid(
+                f"QcomPkg/Drivers/{drv_dir}/{f_p.stem}.inf", drv_dir, cfg, catalog
+            )
+        except ValueError:
+            return False
+        if guid_l not in omitted_guids:
+            return False
+        dirs_to_prune.add(out_dir / "Binaries" / "QcomPkg" / "Drivers" / drv_dir)
+
+    for dpath in sorted(dirs_to_prune):
+        if dpath.exists():
+            shutil.rmtree(dpath)
+
+    new_stamp = {
+        "device_spec": device_spec,
+        "baseline_version": baseline_version,
+        "profile_extract_digest": compute_profile_extract_digest(cfg, manifest),
+        "uefi_elf_sha256": stamp.get("uefi_elf_sha256"),
+        "vendor_boot_sha256": stamp.get("vendor_boot_sha256"),
+        "android_dtb_sha256": stamp.get("android_dtb_sha256"),
+        "stock_dxe_count": len(manifest["dxe_specs"]),
+        "patched_dxe_count": len(patch_table),
+        "raw_files_count": len(raw_names),
+        "files": new_files,
+    }
+    stamp_path.write_text(
+        json.dumps(new_stamp, indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    return is_cache_valid(out_dir, cfg, manifest)
+
+
 def write_deterministic_seed_archive(
     seed_out: Path,
     device_spec: str,
@@ -974,13 +1130,27 @@ def extract_device_bundle(
             "--export-seed requires --firmware pointing to unpatched stock firmware or readback directory"
         )
 
-    if export_seed is None and skip_if_cached and is_cache_valid(resolved_out, cfg, manifest):
-        return {
-            "status": "cached",
-            "device_spec": device_spec,
-            "baseline_version": baseline_version,
-            "out_dir": str(resolved_out),
-        }
+    if export_seed is None and skip_if_cached:
+        if is_cache_valid(resolved_out, cfg, manifest):
+            return {
+                "status": "cached",
+                "device_spec": device_spec,
+                "baseline_version": baseline_version,
+                "out_dir": str(resolved_out),
+            }
+        if firmware_source is None and try_reconcile_subset_cache(
+            out_dir=resolved_out,
+            device_spec=device_spec,
+            cfg=cfg,
+            manifest=manifest,
+            catalog=catalog,
+        ):
+            return {
+                "status": "cached",
+                "device_spec": device_spec,
+                "baseline_version": baseline_version,
+                "out_dir": str(resolved_out),
+            }
 
     if firmware_source is None:
         raise FileNotFoundError(

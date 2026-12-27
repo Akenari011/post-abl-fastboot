@@ -1272,21 +1272,26 @@ def inspect_target_image(img_path: Path, cfg: dict) -> dict:
     for raw_name in vcfg.get("required_raw_files") or []:
         assert raw_name in inner_uis, f"{img_path.name}: missing {raw_name}"
 
+    apriori_file = inner_by_guid.get("fc510ee7-ffdc-11d4-bd41-0080c73c8881")
+    assert apriori_file is not None, f"{img_path.name}: missing DXE APRIORI file"
+    apriori_raw = next(
+        (s["data"] for s in apriori_file["sections"] if s["type"] == 0x19),
+        None,
+    )
+    assert apriori_raw is not None and (len(apriori_raw) % 16) == 0, (
+        f"{img_path.name}: malformed DXE APRIORI raw section"
+    )
+    apriori_guids = [
+        str(uuid.UUID(bytes_le=apriori_raw[i : i + 16])).lower()
+        for i in range(0, len(apriori_raw), 16)
+    ]
+    for om_guid in omitted:
+        assert om_guid not in apriori_guids, (
+            f"{img_path.name}: omitted DXE ({om_guid}) must not appear in APRIORI"
+        )
+
     apriori_order = vcfg.get("apriori_order") or []
     if apriori_order:
-        apriori_file = inner_by_guid.get("fc510ee7-ffdc-11d4-bd41-0080c73c8881")
-        assert apriori_file is not None, f"{img_path.name}: missing DXE APRIORI file"
-        apriori_raw = next(
-            (s["data"] for s in apriori_file["sections"] if s["type"] == 0x19),
-            None,
-        )
-        assert apriori_raw is not None and (len(apriori_raw) % 16) == 0, (
-            f"{img_path.name}: malformed DXE APRIORI raw section"
-        )
-        apriori_guids = [
-            str(uuid.UUID(bytes_le=apriori_raw[i : i + 16])).lower()
-            for i in range(0, len(apriori_raw), 16)
-        ]
         prev_idx = -1
         for dep_name, dep_guid_raw in apriori_order:
             dep_guid = dep_guid_raw.lower()

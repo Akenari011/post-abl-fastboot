@@ -82,7 +82,8 @@
     "banner_model": "Redmi K90 Ultra",
     "local_extracted_dir": null,
     "omitted_dxe_guids": [
-      "7942a7eb-b7d5-4e2e-b908-831e4de55b58"
+      "7942a7eb-b7d5-4e2e-b908-831e4de55b58",
+      "3cf7f36e-5a97-496a-bb4b-d4f9937fa311"
     ],
     "required_dxe_guids": {
       "EXFG": "0a6063f5-8fea-4c48-9143-911c2a8e7eb6"

@@ -38,7 +38,7 @@
 
 ## Post-ABL DXE 二进制兼容性补丁（共 7 个驱动）
 
-由于自编译 UEFI 通过 Android Boot Image v4 在原厂 ABL 之后接管运行（Post-ABL），部分原厂二进制 DXE 驱动若重复执行硬件初始化或释放外设状态会导致异常，因此对以下 7 个驱动实施了二进制兼容性补丁（不包含 `GlinkDxe`）：
+由于自编译 UEFI 通过 Android Boot Image v4 在原厂 ABL 之后接管运行（Post-ABL），部分原厂二进制 DXE 驱动若重复执行硬件初始化或释放外设状态会导致异常，因此对以下 7 个驱动实施了二进制兼容性补丁（不加载 `GlinkDxe` 与 `QRKSDxe`，避免 `ExitBootServices` 冲突及 TZ `GPTListener` 回调解引用原厂 XBL 阶段残留的 32 位 `BlkIo` 句柄）：
 
 - `ClockDxe.efi`（`@0x427c -> 13000014`）：跳过 `Clock_DriverInit` 末尾的 SM8750 CESTA（`disp_cesta` `/soc/cesta@af27000`）重初始化循环，避免清除 ABL 留下的显示硬件投票导致灰屏。
 - `SPMIDxe`、`PmicDxe`、`QcomWDogDxe`、`UFSDxe`、`UsbConfigDxe`：跳过 `ExitBootServices` 之后的二次 IOMMU / 外设初始化，并保留 USB 与 UFS 控制器状态以供后续内核或 ESP 使用。

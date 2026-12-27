@@ -40,6 +40,23 @@ mkdir -p extracted_rom_min
 tar -xzf <rom.tgz> -C extracted_rom_min --strip-components=2 --wildcards --occurrence=1 '*/images/uefi.elf' '*/images/vendor_boot.img'
 ```
 
+若目标厂商的完整线刷包或卡刷包下载受限速影响（例如小米全量 OTA 卡刷包），可直接通过 `scripts/payload_extract.py` 经 HTTP Range 并发分块流式从远程 `ota_full-*.zip` URL（或本地 OTA `.zip` / `payload.bin`）按需拉取所需分区镜像，无需下载完整 8+ GiB 刷机包（零第三方 Python 依赖，自动执行每个操作块与完整分区的 SHA-256 校验）：
+
+```powershell
+# 查看远程或本地 OTA 卡刷包内的分区清单与压缩体积（仅拉取约 300 KiB manifest）
+python scripts\payload_extract.py --source https://<host>/<ota_full>.zip --list
+
+# 最小种子输入模式：仅流式提取 uefi.elf + 稀疏 vendor_boot DTB（跳过约 20 MiB ramdisk，总流量通常不足 5 MiB）
+python scripts\payload_extract.py --source https://<host>/<ota_full>.zip --out-dir extracted_seed_in --preset seed
+
+# 新机移植模式：按需流式提取全部轻量引导/配置分区（uefi、xbl_config、boot、init_boot、vendor_boot、dtbo、vbmeta*、abl、xbl、pvmfw）
+python scripts\payload_extract.py --source https://<host>/<ota_full>.zip --out-dir extracted_rom_port --preset adaptation
+
+# 一键流式提取并直接喂给 scripts/extract_dxe.py 校验基线与导出确定性最小种子包（extract_dxe.py --firmware 同样原生接受 OTA URL）
+python scripts\payload_extract.py --source https://<host>/<ota_full>.zip --device <soc>/<vendor>-<codename> --export-seed seeds/<soc>-<vendor>-<codename>.tar.xz
+python scripts\extract_dxe.py --device <soc>/<vendor>-<codename> --firmware https://<host>/<ota_full>.zip --export-seed seeds/<soc>-<vendor>-<codename>.tar.xz
+```
+
 ## 2. 内存映射与 `PlatformMemoryMapLib` / `PlatformConfigurationMapLib` 对齐
 
 在 `src_overlay/Platforms/<Pkg>/Device/<vendor>-<device>/Library/` 下创建或适配两个基础库：

@@ -35,7 +35,8 @@
 │   ├── verify_rebuilt_images.py  # 按设备配置驱动的多维度校验脚本（Core + OEM 能力矩阵 + 硬件补丁）
 │   ├── verify_oem_rot.py         # 在线/离线校验 OEM RoT、FRS devinfo 状态与 KMKD 密钥链
 │   ├── extract_logfs.py          # 从导出的 logfs 镜像提取启动与内核崩溃日志
-│   ├── firmware_archive.py       # 从 .tgz/.tar.*/.zip 固件包按需快速提取轻量镜像（跳过 super.img 与整包解压）
+│   ├── firmware_archive.py       # 从 .tgz/.tar.*/.zip 线刷包按需快速提取轻量镜像（跳过 super.img 与整包解压）
+│   ├── payload_extract.py        # 基于 HTTP Range 流式从远程/本地 Android A/B OTA payload 卡刷包按需提取分区或最小种子输入
 │   ├── extract_dxe.py            # 按设备 JSON 与 DXE.dsc.inc/DXE.inc 声明统一提取修补原厂 DXE、校验哈希并支持导出最小种子包
 │   ├── unpack_and_extract.py     # 参考/固件解包与新机移植探查工具
 │   └── sahara_900e_dump.py       # 900E Sahara 内存转储脚本
@@ -106,7 +107,7 @@ python scripts/package_release.py --device-spec sm8750/lenovo-tb522 --generate-u
 - `src_overlay/Platforms/QcomModulePkg/`：先以 `$WORK_DIR/clo_abl_edk2/QcomModulePkg/` 为 CLO 基线并恢复 `$WORK_DIR/mu_libufdt`，再用 `src_overlay/Platforms/QcomModulePkg/` 覆盖。
 - `src_overlay/Silicon/QC/Sm8750/`：`--clean` 时按设备 JSON 的 `silicon_seed_from`（如 `Silicon/QC/Sm8850/QcomPkg`）播种后再覆盖。
 - `src_overlay/patches/` 例外：已加入 `.gitignore` 并在同步时被 `--exclude=patches` 排除；`scripts/build.sh` 步骤 `[2/6]` 默认跳过导出（`EXPORT_PATCH=0`），仅在手动指定 `EXPORT_PATCH=1` 时对比 `$WORK_DIR/clo_abl_edk2/QcomModulePkg` 与 `$WORK_DIR/mu_aloha_platforms/Platforms/QcomModulePkg` 反向导出至 `src_overlay/patches/qcom_fastboot_esp_menu.patch`。
-- `extracted/<soc>/<device>/` 本地未追踪提取缓存（可选）：已加入 `.gitignore`。当通过统一提取脚本 `scripts/extract_dxe.py --device <soc>/<device>`（支持传入原厂 `.tgz`/`.zip` 线刷包、9008 分区读回目录或通过 `--export-seed` 导出的最小未打补丁种子包，并配合 `--skip-if-cached`）按锁定基线生成本地 DXE 与 Android 设备树缓存中间件后，`scripts/build.sh` 步骤 `[1/6]` 会在同步 `src_overlay/` 之后自动将其叠加至 `$WORK_DIR/mu_aloha_platforms/Platforms/<Pkg>/Device/<device>/`（排除 `.extract_stamp.json` 等元数据），从而跳过重复提取以加速编译。
+- `extracted/<soc>/<device>/` 本地未追踪提取缓存（可选）：已加入 `.gitignore`。当通过统一提取脚本 `scripts/extract_dxe.py --device <soc>/<device>`（支持传入原厂 `.tgz`/`.zip` 线刷包、远程 HTTP(S) 或本地 Android A/B OTA `payload.bin` 卡刷包、9008 分区读回目录或通过 `--export-seed` 导出的最小未打补丁种子包，并配合 `--skip-if-cached`）按锁定基线生成本地 DXE 与 Android 设备树缓存中间件后，`scripts/build.sh` 步骤 `[1/6]` 会在同步 `src_overlay/` 之后自动将其叠加至 `$WORK_DIR/mu_aloha_platforms/Platforms/<Pkg>/Device/<device>/`（排除 `.extract_stamp.json` 等元数据），从而跳过重复提取以加速编译。当需要从限速 CDN 托管的全量卡刷包（`ota_full-*.zip`）流式提取镜像或直接喂给种子生成器时，亦可使用 `scripts/payload_extract.py`（默认启用并发分块 HTTP Range 与稀疏 `vendor_boot` DTB 读取，仅拉取数 MiB 即可完成种子输入提取与 SHA-256 校验）。
 
 以下中间源码在编译期由 `scripts/build.sh` 自动生成，请勿手改。除 `PablI18nIds.h` / `PablI18nData.h` 外，其余均直接写入 `$WORK_DIR` 且不回写 `src_overlay/`（已在 `.gitignore` 中忽略）：
 

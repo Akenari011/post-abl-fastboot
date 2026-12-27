@@ -9,9 +9,11 @@ Driven entirely by:
 
 Supports extracting from:
 1. Full stock Fastboot/Factory ROM archives (.tgz / .tar.* / .zip) without unpacking super.img;
-2. Unpacked ROM folders or 9008 partition readback folders (e.g. uefi_a/b.img + vendor_boot_a/b.img,
+2. Remote HTTP(S) or local Android A/B OTA payload packages (payload.bin or OTA .zip containing
+   uncompressed payload.bin), streaming only uefi + sparse vendor_boot DTB via HTTP Range requests;
+3. Unpacked ROM folders or 9008 partition readback folders (e.g. uefi_a/b.img + vendor_boot_a/b.img,
    automatically stripping pure-zero partition tail padding beyond the ELF64 segment end);
-3. Minimal unpatched cloud seed bundles (uefi.elf + stock_dtb.dtb) exported via --export-seed.
+4. Minimal unpatched cloud seed bundles (uefi.elf + stock_dtb.dtb) exported via --export-seed.
 
 Enforces single-baseline Fail-Fast verification (input SHA-256, target DTB SHA-256, PE .reloc
 zero-collision check, post-patch .efi SHA-256, and exact RawFiles manifest match) with zero
@@ -31,6 +33,7 @@ import shutil
 import struct
 import sys
 import tarfile
+import tempfile
 import uuid
 from pathlib import Path, PurePosixPath
 from typing import Callable
@@ -42,6 +45,7 @@ if str(SCRIPT_DIR) not in sys.path:
 
 import device_config  # noqa: E402
 import firmware_archive  # noqa: E402
+import payload_extract  # noqa: E402
 
 QCOM_DXE_GUIDS_PATH = ROOT / "config" / "devices" / "qcom_dxe_guids.json"
 STAMP_FILENAME = ".extract_stamp.json"
@@ -369,13 +373,72 @@ def _select_inputs_from_blob_map(
 
 
 def load_firmware_inputs(
-    source: Path,
+    source: Path | str,
     need_dtb: bool,
     expected_uefi_sha256: str | None,
+    *,
+    target_dtb_model: str | None = None,
+    payload_workers: int = payload_extract.DEFAULT_WORKERS,
+    payload_full_vendor_boot: bool = False,
+    proxy: str | None = None,
+    no_proxy: bool = False,
 ) -> dict:
-    """Load normalized UEFI ELF + DTB source (vendor_boot.img or stock_dtb.dtb)."""
-    if not source.exists():
-        raise FileNotFoundError(f"Firmware source does not exist: {source}")
+    """Load normalized UEFI ELF + DTB source (vendor_boot.img or stock_dtb.dtb).
+
+    Also supports streaming directly from remote HTTP(S) Android A/B OTA payload ZIPs
+    or local payload.bin / OTA ZIP files via scripts/payload_extract.py.
+    """
+    is_remote_url = isinstance(source, str) and payload_extract.is_http_url(source)
+    if not is_remote_url:
+        source_path = Path(source)
+        if not source_path.exists():
+            raise FileNotFoundError(f"Firmware source does not exist: {source_path}")
+        is_local_payload = payload_extract.is_local_payload_source(source_path)
+    else:
+        source_path = None
+        is_local_payload = False
+
+    if is_remote_url or is_local_payload:
+        src_str = source if is_remote_url else str(source_path)
+        with tempfile.TemporaryDirectory(prefix="pabl_payload_inputs_") as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            info = payload_extract.extract_seed_inputs_from_payload(
+                src_str,
+                tmp_path,
+                need_dtb=need_dtb,
+                target_dtb_model=target_dtb_model,
+                full_vendor_boot=payload_full_vendor_boot,
+                workers=payload_workers,
+                proxy=proxy,
+                no_proxy=no_proxy,
+            )
+            uefi_raw = Path(str(info["uefi_elf_path"])).read_bytes()
+            if not need_dtb:
+                return {
+                    "uefi_raw": uefi_raw,
+                    "uefi_label": "payload:uefi.elf",
+                    "dtb_kind": "none",
+                    "dtb_input_raw": b"",
+                    "dtb_label": "",
+                }
+            if info["dtb_mode"] == "vendor_boot":
+                return {
+                    "uefi_raw": uefi_raw,
+                    "uefi_label": "payload:uefi.elf",
+                    "dtb_kind": "vendor_boot",
+                    "dtb_input_raw": Path(str(info["vendor_boot_path"])).read_bytes(),
+                    "dtb_label": "payload:vendor_boot.img",
+                }
+            return {
+                "uefi_raw": uefi_raw,
+                "uefi_label": "payload:uefi.elf",
+                "dtb_kind": "stock_dtb",
+                "dtb_input_raw": Path(str(info["stock_dtb_path"])).read_bytes(),
+                "dtb_label": "payload:stock_dtb.dtb",
+            }
+
+    assert source_path is not None
+    source = source_path
 
     all_candidates = tuple(
         dict.fromkeys([
@@ -1077,10 +1140,14 @@ def write_deterministic_seed_archive(
 
 def extract_device_bundle(
     device_spec: str,
-    firmware_source: Path | None,
+    firmware_source: Path | str | None,
     out_dir: Path | None = None,
     skip_if_cached: bool = False,
     export_seed: Path | None = None,
+    payload_workers: int = payload_extract.DEFAULT_WORKERS,
+    payload_full_vendor_boot: bool = False,
+    proxy: str | None = None,
+    no_proxy: bool = False,
 ) -> dict:
     cfg = device_config.load_device_spec(device_spec)
     ext_cfg = cfg.get("firmware_extract")
@@ -1162,6 +1229,11 @@ def extract_device_bundle(
         firmware_source,
         need_dtb=rel_dtb_out is not None,
         expected_uefi_sha256=expected_uefi_sha256,
+        target_dtb_model=target_dtb_model,
+        payload_workers=payload_workers,
+        payload_full_vendor_boot=payload_full_vendor_boot,
+        proxy=proxy,
+        no_proxy=no_proxy,
     )
     uefi_raw: bytes = inputs["uefi_raw"]
     uefi_label: str = inputs["uefi_label"]
@@ -1374,7 +1446,8 @@ def main(argv: list[str] | None = None) -> int:
         dest="firmware_source",
         default="",
         help=(
-            "Path to stock Fastboot/Factory ROM archive (.tgz / .tar.* / .zip), "
+            "Path or HTTP(S) URL to stock firmware: Fastboot/Factory ROM archive (.tgz / .tar.* / .zip), "
+            "Android A/B OTA payload package (remote URL, local OTA .zip, or payload.bin), "
             "minimal cloud seed archive (.tar.xz), or unpacked ROM / 9008 readback directory"
         ),
     )
@@ -1395,6 +1468,33 @@ def main(argv: list[str] | None = None) -> int:
             "After full baseline and patch verification passes, export a deterministic minimal "
             "unpatched seed archive (uefi.elf + stock_dtb.dtb) to this .tar.xz / .tar.gz path"
         ),
+    )
+    parser.add_argument(
+        "--payload-workers",
+        type=int,
+        default=payload_extract.DEFAULT_WORKERS,
+        help=(
+            f"Parallel HTTP Range workers when --firmware is a remote OTA payload URL "
+            f"(default: {payload_extract.DEFAULT_WORKERS})"
+        ),
+    )
+    parser.add_argument(
+        "--payload-full-vendor-boot",
+        action="store_true",
+        help=(
+            "When --firmware is a payload OTA source, download the full vendor_boot.img "
+            "(also verifying vendor_boot_sha256) instead of sparse DTB extraction"
+        ),
+    )
+    parser.add_argument(
+        "--proxy",
+        default="",
+        help="Optional HTTP/HTTPS proxy URL for remote OTA payload URLs",
+    )
+    parser.add_argument(
+        "--no-proxy",
+        action="store_true",
+        help="Bypass HTTP_PROXY / HTTPS_PROXY env vars for remote OTA payload URLs",
     )
     args = parser.parse_args(argv)
 
@@ -1424,7 +1524,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.out_dir.strip()
         else (ROOT / "extracted" / cfg["soc"] / cfg["device"])
     )
-    fw_src = Path(args.firmware_source) if args.firmware_source.strip() else None
+    fw_raw = args.firmware_source.strip()
+    fw_src: Path | str | None
+    if not fw_raw:
+        fw_src = None
+    elif payload_extract.is_http_url(fw_raw):
+        fw_src = fw_raw
+    else:
+        fw_src = Path(fw_raw)
     seed_out = Path(args.export_seed) if args.export_seed.strip() else None
 
     try:
@@ -1434,11 +1541,15 @@ def main(argv: list[str] | None = None) -> int:
             out_dir=out_dir,
             skip_if_cached=args.skip_if_cached,
             export_seed=seed_out,
+            payload_workers=args.payload_workers,
+            payload_full_vendor_boot=args.payload_full_vendor_boot,
+            proxy=args.proxy.strip() or None,
+            no_proxy=args.no_proxy,
         )
     except BaselineMismatchError as exc:
         print(f"[extract_dxe] ERROR (Baseline Mismatch): {exc}", file=sys.stderr)
         return 2
-    except (FileNotFoundError, ValueError) as exc:
+    except (FileNotFoundError, ValueError, payload_extract.PayloadExtractError) as exc:
         print(f"[extract_dxe] ERROR: {exc}", file=sys.stderr)
         return 1
 

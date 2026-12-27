@@ -176,6 +176,11 @@ python scripts\extract_dxe.py --device sm8475/xiaomi-mayfly --firmware <path_to_
 
 # 或使用通用归档提取工具单独从 .tgz 中秒级提取所需原始镜像（--print-cmd 可打印原生 tar -xzf 命令）
 python scripts\firmware_archive.py --archive <path_to_xiaomi_fastboot_rom.tgz> --out-dir extracted_rom_min --preset dxe
+
+# 若高速下载通道受限，可直接从远程小米全量卡刷包（ota_full-*.zip）流式提取最小种子输入或一键生成确定性种子包（仅拉取约 4~5 MiB，无需下载 8+ GiB 整包）
+python scripts\payload_extract.py --source https://cdnorg.d.miui.com/<ver>/<ota_full>.zip --list
+python scripts\payload_extract.py --source https://cdnorg.d.miui.com/<ver>/<ota_full>.zip --out-dir extracted_seed_in --preset seed
+python scripts\extract_dxe.py --device sm8750/xiaomi-dada --firmware https://cdnorg.d.miui.com/<ver>/<dada_ota_full>.zip --export-seed seeds/sm8750-xiaomi-dada.tar.xz
 ```
 
 ```bash

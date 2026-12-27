@@ -8,6 +8,7 @@
 /uefi_app.img
 *.img
 /logfs_out
+/seeds/
 /reference_from_other_vendors/
 # Generated build artifacts
 /output/

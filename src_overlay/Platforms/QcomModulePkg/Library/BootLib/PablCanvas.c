@@ -403,6 +403,9 @@ PablCanvasBeginFrame (
   )
 {
   EFI_STATUS      Status;
+  UINT32          RawSafeTop;
+  UINT32          MaxSafeTop;
+  UINT32          UsableH;
   UINT32          RefDim;
   PABL_THEME_MODE Mode;
 
@@ -450,12 +453,19 @@ PablCanvasBeginFrame (
              : PABL_THEME_DARK;
   PablBuildThemePalette (Mode, &OutCtx->Theme);
 
-  RefDim = (OutCtx->ScreenW < OutCtx->ViewportH)
+  RawSafeTop = FixedPcdGet32 (PcdPablTopSafeAreaPx);
+  MaxSafeTop = (OutCtx->ViewportH > 320U) ? (OutCtx->ViewportH / 4U) : 0U;
+  OutCtx->SafeTopPx = (INT32)((RawSafeTop <= MaxSafeTop) ? RawSafeTop : MaxSafeTop);
+  UsableH = (OutCtx->ViewportH > (UINT32)OutCtx->SafeTopPx)
+                ? (OutCtx->ViewportH - (UINT32)OutCtx->SafeTopPx)
+                : OutCtx->ViewportH;
+
+  RefDim = (OutCtx->ScreenW < UsableH)
                ? OutCtx->ScreenW
-               : OutCtx->ViewportH;
+               : UsableH;
 
   OutCtx->MarginX = (INT32)ClampU32 (OutCtx->ScreenW / 40U, 12U, 96U);
-  OutCtx->MarginY = (INT32)ClampU32 (OutCtx->ViewportH / 54U, 8U, 48U);
+  OutCtx->MarginY = (INT32)ClampU32 (UsableH / 54U, 8U, 48U);
   OutCtx->BorderThin = (INT32)ClampU32 (RefDim / 640U, 1U, 3U);
   OutCtx->BorderStrong = OutCtx->BorderThin * 2;
 
@@ -1380,6 +1390,7 @@ ComputeBreedHeaderLayout (
 {
   CONST CHAR8 *BannerModel;
   CONST CHAR8 *TagSplitSep;
+  UINT32       UsableH;
   INT32        MaxLogoSize;
   UINT32       Iter;
 
@@ -1430,9 +1441,12 @@ ComputeBreedHeaderLayout (
   Layout->VertPad     = ClampI32 (Layout->TitleLineH / 7, 5, 16);
   Layout->TagLineGap  = ClampI32 (Layout->TagLineH / 8, 2, 6);
 
+  UsableH = (Ctx->ViewportH > (UINT32)Ctx->SafeTopPx)
+                ? (Ctx->ViewportH - (UINT32)Ctx->SafeTopPx)
+                : Ctx->ViewportH;
   Layout->MaxTagH = (Layout->TagLineH * 5) + (Layout->TagLineGap * 4) + 4;
-  if (Layout->MaxTagH > (INT32)(Ctx->ViewportH / 4U)) {
-    Layout->MaxTagH = (INT32)(Ctx->ViewportH / 4U);
+  if (Layout->MaxTagH > (INT32)(UsableH / 4U)) {
+    Layout->MaxTagH = (INT32)(UsableH / 4U);
   }
   if (Layout->MaxTagH < Layout->TagLineH) {
     Layout->MaxTagH = Layout->TagLineH;
@@ -1497,7 +1511,7 @@ ComputeBreedHeaderLayout (
   }
 
   Layout->TextX = Ctx->MarginX + Layout->LogoSize + (Ctx->MarginX / 2) + 6;
-  Layout->HdrTop = Ctx->MarginY;
+  Layout->HdrTop = Ctx->SafeTopPx + Ctx->MarginY;
   Layout->RuleY = Layout->HdrTop + Layout->HdrInnerH + (Ctx->MarginY / 2) + 4;
 }
 

@@ -913,6 +913,26 @@ def verify_universal_core(
         if m_rst:
             expected_restore_csv = m_rst.group(1)
     core_ll_strings.append(expected_restore_csv.encode("ascii") + b"\x00")
+    expected_top_safe_area = int(vcfg.get("top_safe_area_px", 0) or 0)
+    pcd_top_safe_area = 0
+    if pcd_inc.is_file():
+        m_safe = re.search(
+            r'PcdPablTopSafeAreaPx\s*\|\s*([0-9A-Fa-fxX]+)',
+            pcd_inc.read_text(encoding="utf-8", errors="ignore"),
+        )
+        if m_safe:
+            pcd_top_safe_area = int(m_safe.group(1), 0)
+    assert pcd_top_safe_area == expected_top_safe_area, (
+        f"{img_path.name}: PcdPablTopSafeAreaPx mismatch "
+        f"(PcdsFixedAtBuild={pcd_top_safe_area} != verify.top_safe_area_px={expected_top_safe_area})"
+    )
+    if expected_top_safe_area > 0:
+        safe_ok = has_arm64_movz_imm16(ll_pe, expected_top_safe_area) or has_le_u32(
+            ll_pe, expected_top_safe_area
+        )
+        assert safe_ok, (
+            f"{img_path.name}: LinuxLoader does not encode PcdPablTopSafeAreaPx={expected_top_safe_area}"
+        )
     if banner_model:
         core_ll_strings.append(banner_model.encode("ascii") + b"\x00")
     if abl_product:

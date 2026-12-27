@@ -71,6 +71,7 @@
   },
   "verify": {
     "expected_resolution": [1200, 2670],
+    "top_safe_area_px": 120,
     "smbios_tokens": ["Xiaomi", "Xiaomi 15", "dada"],
     "abl_product": "dada",
     "banner_model": "Xiaomi 15",

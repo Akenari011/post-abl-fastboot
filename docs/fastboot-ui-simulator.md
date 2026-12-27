@@ -79,7 +79,7 @@ python tools/fastboot_ui_sim/imagefv_extract.py TB522_Readback_+2/GeekFlashTool_
 
 右侧配置面板支持实时调整：
 
-- 设备预设、面板分辨率与导出尺寸：一键加载 `config/devices/<soc>/*.json` 中的分辨率与厂商能力开关，或手动输入面板宽×高（320..4096）并支持横竖屏对调，配合导出宽高快捷按钮（`原尺寸`、`720×480`、`960×640`、`50%`、`25%`）生成紧凑截图
+- 设备预设、面板分辨率与导出尺寸：一键加载 `config/devices/<soc>/*.json` 中的分辨率、可选顶部安全区域（`top_safe_area_px`，对应 `PcdPablTopSafeAreaPx`）与厂商能力开关，或手动输入面板宽×高（320..4096）与顶部安全区域像素（0..600）并支持横竖屏对调，配合导出宽高快捷按钮（`原尺寸`、`720×480`、`960×640`、`50%`、`25%`）生成紧凑截图
 - RTC 日夜双色主题与深夜提示：勾选启用 RTC 锚点后，`07:00` 至 `17:59` 自动渲染 Breed 浅色控制台主题，其余时段或未启用 RTC 锚点时渲染纯黑底深色主题，`00:00` 至 `05:59` 同时激活深夜刷机提示；面板提供一键切换无锚点深色、日间浅色（12:00）、夜间深色（21:00）与深夜（02:30）快捷按钮
 - 厂商 OEM 能力开关：`oem_library`（`lenovo` / `xiaomi` / `null`）、`has_oemowninfo`、`has_rpmb_region`、`has_boardid_dxe`、`has_bl_unlock_sn`、`supports_no_avb` 等
 - 自定义演示串号与版本：可自由填写脱敏演示用的 `Banner Model`、`Product Name`、`Serialno / GSN`、`PSerialno`、`Build Display ID` 及模拟 OTA 更新提示

@@ -19,7 +19,7 @@
 | --- | --- | --- |
 | 机型 / 代号 / 型号 | `haotian` / `24101PNB7C` / `2410DPN6CC` | `dada` / `24129PN74C` / `24129PN74G` / `24129PN74I` |
 | SoC / 平台 | Qualcomm SM8750（`Pakala`） | Qualcomm SM8750（`Pakala`） |
-| 显示面板 | `1440x3200` LTPO Single-DSI CMD OLED（`Panel_O2_42_02_0a_ltpo_dsc_cmd.xml`、`sprconfig_o2_42_02_0a_dsc_cmd.xml`） | `1200x2670` LTPO Single-DSI CMD OLED（`Panel_O3_36_02_0b_ltpo_dsc_cmd.xml`、`Panel_O3_42_0d_0a_ltpo_dsc_cmd.xml`、`sprconfig_o3_*`） |
+| 显示面板 | `1440x3200` LTPO Single-DSI CMD OLED（`Panel_O2_42_02_0a_ltpo_dsc_cmd.xml`、`sprconfig_o2_42_02_0a_dsc_cmd.xml`） | `1200x2670` LTPO Single-DSI CMD OLED（`Panel_O3_36_02_0b_ltpo_dsc_cmd.xml`、`Panel_O3_42_0d_0a_ltpo_dsc_cmd.xml`、`sprconfig_o3_*`，已启用 `PcdPablTopSafeAreaPx = 120` 顶部安全区规避居中挖孔） |
 | 控制台列 / 行 | `180` 列 x `168` 行 | `150` 列 x `140` 行 |
 | 引导与系统分区 | LUN4 `boot_a/b`（96 MiB）、`init_boot_a/b`（8 MiB）、`vendor_boot_a/b`（96 MiB）、`dtbo_a/b`（24 MiB）；LUN0 `logfs`（8 MiB）、`misc`（4 MiB） | 同左（LUN4 `boot_a/b` 96 MiB、`init_boot_a/b` 8 MiB、`vendor_boot_a/b` 96 MiB、`dtbo_a/b` 24 MiB、`recovery_a/b` 100 MiB；LUN0 `logfs` 8 MiB、`misc` 4 MiB） |
 | BootImg 与厂商库 | BootImg v4（`pagesize=4096`，`uefi_haotian_nosb_v4.img`），绑定 `OemPlatformLibXiaomi.inf` | BootImg v4（`pagesize=4096`，`uefi_dada_nosb_v4.img`），绑定 `OemPlatformLibXiaomi.inf` |

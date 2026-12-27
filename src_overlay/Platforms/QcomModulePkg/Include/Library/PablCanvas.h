@@ -81,6 +81,7 @@ typedef struct {
   PABL_THEME_PALETTE            Theme;
   INT32                         MarginX;
   INT32                         MarginY;
+  INT32                         SafeTopPx;
   INT32                         BorderThin;
   INT32                         BorderStrong;
   UINT32                        FontTitlePx;

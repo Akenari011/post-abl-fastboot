@@ -86,6 +86,7 @@ python scripts\extract_dxe.py --device <soc>/<vendor>-<codename> --firmware http
 3. 配置显示面板与分辨率：
    - 在设备提取脚本中从 `uefi.elf` 的 `FREEFORM` 段提取全部 `Panel_*.xml`、`sprconfig_*.xml`、`PanelSimConfig.csv`、`logo1.bmp` 与 `*.cfg` 至本地未追踪缓存目录 `extracted/<soc>/<device>/Binaries/RawFiles/`（严禁提交进 Git），并在 `DXE.inc` 中保留原厂 FFS GUID（`uefiplat.cfg` 仅由脚本提取存放即可，由 `Pakala.fdf` 打包进外层 FV）。
    - 查看目标机型面板 XML 中的 `HorizontalActive`、`VerticalActive`、`DSIDSCEnable` 与 `DSIEnableAutoRefresh`，在 `PcdsFixedAtBuild.dsc.inc` 中设置对应的分辨率与字符行列数（列数 `width / 8`、行数 `height / 19` 向下取整，例如 `1200x2670` 对应 `150` 列 x `140` 行）。
+   - 若目标机型采用居中挖孔或刘海屏幕导致主标题被摄像头遮挡，可在设备 `PcdsFixedAtBuild.dsc.inc` 中按需启用可选 PCD `gQcomTokenSpaceGuid.PcdPablTopSafeAreaPx|<像素值>`（默认 `0` 表示关闭，不影响平板等非挖孔设备；例如 `sm8750/xiaomi-dada` 配置为 `120`），并在 `config/devices/<soc>/<device>.json` 的 `verify.top_safe_area_px` 中登记相同值以便校验与模拟器联动。启用后 `PablCanvas` 会自动将全屏菜单、确认弹窗、许可条款与精简界面的页眉整体下移至安全区域以下，顶部安全区背景仍与当前日夜主题底色无缝一致。
 
 ## 4. Post-ABL DXE 二进制兼容性补丁逆向定位
 
@@ -132,7 +133,7 @@ python scripts\extract_dxe.py --device <soc>/<vendor>-<codename> --firmware http
 - 基本标识：`soc`、`silicon`、`device`、`product_tag`、`aliases`（填入 `ro.product.device`、各地区型号 SKU、市场机型名等，供 `update.json` 与 WebUI 防误刷匹配）。
 - 镜像与 BootShim：`bootshim.uefi_base` / `uefi_size`、`bootimg.header_version`（v3 或 v4）、`pagesize`、`output_image_name`、`intermediate_fd_name` 与 `intermediate_dtb`。
 - 厂商能力配置：`oem_profile`（`library`、各布尔开关、`fastboot_hotkey`、`boot_hw_wdog_guard`）。
-- 自动化校验断言：`verify` 下的 `expected_resolution`、`smbios_tokens`、`abl_product`、`banner_model`、`omitted_dxe_guids`、`required_dxe_guids`、`required_raw_files`、`apriori_order`、`dxe_binary_patches`（逐项校验所有补丁偏移与期望十六进制字节）、`memory_map_checks`、`sec_finder_token`、`dload_cookie_addr` 与 `check_bds_linuxloader_only`。
+- 自动化校验断言：`verify` 下的 `expected_resolution`、可选 `top_safe_area_px`、`smbios_tokens`、`abl_product`、`banner_model`、`omitted_dxe_guids`、`required_dxe_guids`、`required_raw_files`、`apriori_order`、`dxe_binary_patches`（逐项校验所有补丁偏移与期望十六进制字节）、`memory_map_checks`、`sec_finder_token`、`dload_cookie_addr` 与 `check_bds_linuxloader_only`。
 - 单一固件基线与本地提取缓存配置：在 `firmware_extract` 中锁定唯一原厂固件基线版本 `baseline_version`、`uefi_elf_sha256`、`android_dtb_sha256`（以及可选的 `vendor_boot_sha256`、`android_dtb_model`、`seed_asset`）、`expected_raw_files_count`、平台共享表 `config/devices/qcom_dxe_guids.json` 之外的新增厂商驱动 GUID 映射 `dxe_guids`，以及所有补丁后驱动的精确哈希 `patched_dxe_sha256`。统一提取脚本 `scripts/extract_dxe.py --device <soc>/<vendor>-<codename>` 会自动读取该机型的 `DXE.dsc.inc` 与 `DXE.inc` 清单，严格按固定偏移打补丁并执行 `.reloc` 与补丁后哈希强校验（不做跨版本启发式偏移探测，无需为新机型另写提取脚本）；提取产物默认写入本地未追踪的 `extracted/<soc>/<device>/` 目录，可配合 `--skip-if-cached` 作为编译中间件由 `scripts/build.sh` 自动叠加至编译工作区，亦可附加 `--export-seed <out.tar.xz>` 导出仅含未打补丁 `uefi.elf` 与 `stock_dtb.dtb` 的最小种子归档。
 
 ## 7. NO_AVB 分区表重命名布局与 `android_ota` 零配置适配

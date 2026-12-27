@@ -113,6 +113,7 @@ SYNC_KEYS_BOOL = (
 SYNC_KEYS_INT = (
     "width",
     "height",
+    "top_safe_area_px",
     "export_width",
     "export_height",
     "primary_boot_target",
@@ -131,6 +132,7 @@ SYNC_KEYS_INT = (
 
 CONFIG_KEY_ORDER = [
     "scene_mode",
+    "top_safe_area_px",
     "oem_library",
     "has_oemowninfo",
     "has_rpmb_region",
@@ -308,6 +310,7 @@ def load_presets() -> Dict[str, Dict[str, Any]]:
             "label": f"{spec} ({raw.get('product_tag', '')} {res[0]}x{res[1]})",
             "width": int(res[0]),
             "height": int(res[1]),
+            "top_safe_area_px": int(verify.get("top_safe_area_px", 0) or 0),
             "oem_library": str(oem.get("library", "null")),
             "has_oemowninfo": bool(oem.get("has_oemowninfo", False)),
             "has_rpmb_region": bool(oem.get("has_rpmb_region", False)),
@@ -335,6 +338,7 @@ def default_config(presets: Dict[str, Dict[str, Any]], device_spec: Optional[str
         "preset": chosen["spec"] if chosen else "custom",
         "width": chosen["width"] if chosen else 3840,
         "height": chosen["height"] if chosen else 2560,
+        "top_safe_area_px": chosen["top_safe_area_px"] if chosen else 0,
         "oem_library": chosen["oem_library"] if chosen else "lenovo",
         "has_oemowninfo": chosen["has_oemowninfo"] if chosen else True,
         "has_rpmb_region": chosen["has_rpmb_region"] if chosen else True,
@@ -828,6 +832,7 @@ class SimulatorSession:
                 for k in (
                     "width",
                     "height",
+                    "top_safe_area_px",
                     "oem_library",
                     "has_oemowninfo",
                     "has_rpmb_region",

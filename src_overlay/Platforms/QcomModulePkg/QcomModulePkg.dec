@@ -205,3 +205,4 @@
   gQcomTokenSpaceGuid.PcdPablDeclinedRestoreTargets|"raw_boot,abl,xbl,partition:4"|VOID*|0x00015017
   gQcomTokenSpaceGuid.PcdPablDefaultUiProfile|2|UINT8|0x00015018
   gQcomTokenSpaceGuid.PcdPablUiProfileMask|0x00000003|UINT32|0x00015019
+  gQcomTokenSpaceGuid.PcdPablTopSafeAreaPx|0|UINT32|0x0001501A

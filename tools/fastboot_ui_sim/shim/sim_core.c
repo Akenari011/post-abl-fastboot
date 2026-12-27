@@ -103,6 +103,7 @@ static BOOLEAN GuidEquals (const EFI_GUID *A, const EFI_GUID *B) {
 typedef struct {
   UINT32           Width;
   UINT32           Height;
+  UINT32           TopSafeAreaPx;
   CHAR8            FbPath[1024];
 
   SIM_OEM_LIBRARY  OemLibrary;
@@ -725,6 +726,7 @@ BOOLEAN SimGetPcdBool_PcdOemLenovoHasBlUnlockSn (VOID) { return gCfg.HasBlUnlock
 BOOLEAN SimGetPcdBool_PcdOemReportWifiOnlyNoImei (VOID) { return gCfg.WifiOnlyNoImei; }
 BOOLEAN SimGetPcdBool_PcdBootHwWdogGuard (VOID) { return gCfg.BootHwWdogGuard; }
 BOOLEAN SimGetPcdBool_PcdPablNoAvbSupported (VOID) { return gCfg.SupportsNoAvb; }
+UINT32 SimGetPcd32_PcdPablTopSafeAreaPx (VOID) { return gCfg.TopSafeAreaPx; }
 
 /* =========================================================================
  * Graphics Output Protocol & HII Font Protocol (Exact EDK2 8x19 Glyphs)
@@ -1933,7 +1935,7 @@ static void EmitStateJson (BOOLEAN Ok, const char *ErrMsg) {
     printf (",\"error\":");
     PrintJsonEscaped (ErrMsg);
   }
-  printf (",\"width\":%u,\"height\":%u", gCfg.Width, gCfg.Height);
+  printf (",\"width\":%u,\"height\":%u,\"top_safe_area_px\":%u", gCfg.Width, gCfg.Height, gCfg.TopSafeAreaPx);
   printf (",\"display_mode\":%s", (gCfg.Width < gCfg.Height) ? "\"portrait\"" : "\"horizontal\"");
   printf (",\"scale_factor\":%u,\"max_cols\":%u,\"max_rows\":%u", sf, maxCols, maxRows);
   OPTION_MENU_INFO *activeMenu = (OPTION_MENU_INFO *)gActiveKeyContext;
@@ -2067,6 +2069,7 @@ static void SetConfigKV (const char *Key, const char *Val) {
       gCfg.Avb2Mode = TRUE;
     }
   }
+  else if (strcmp (Key, "top_safe_area_px") == 0) gCfg.TopSafeAreaPx = (UINT32)strtoul (Val, NULL, 10);
   else if (strcmp (Key, "banner_model") == 0) snprintf (gCfg.BannerModel, sizeof (gCfg.BannerModel), "%s", Val);
   else if (strcmp (Key, "abl_product") == 0) snprintf (gCfg.AblProduct, sizeof (gCfg.AblProduct), "%s", Val);
   else if (strcmp (Key, "hw_platform") == 0) snprintf (gCfg.HwPlatform, sizeof (gCfg.HwPlatform), "%s", Val);

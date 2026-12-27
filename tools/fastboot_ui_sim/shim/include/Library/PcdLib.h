@@ -3,11 +3,14 @@
 
 #include <Uefi.h>
 
+UINT32 SimGetPcd32_PcdPablTopSafeAreaPx (VOID);
+
 #define SIM_PCD_PcdMipiFrameBufferWidth     4096U
 #define SIM_PCD_PcdMipiFrameBufferHeight    4096U
 #define SIM_PCD_PcdMipiFrameBufferPixelBpp  32U
 #define SIM_PCD_PcdPablDefaultUiProfile     2U
 #define SIM_PCD_PcdPablUiProfileMask        0x00000003U
+#define SIM_PCD_PcdPablTopSafeAreaPx        SimGetPcd32_PcdPablTopSafeAreaPx()
 
 #define FixedPcdGet8(Token)  ((UINT8)(SIM_PCD_##Token))
 #define FixedPcdGet32(Token) SIM_PCD_##Token

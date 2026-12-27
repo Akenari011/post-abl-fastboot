@@ -1941,110 +1941,243 @@ RenderMetroTilePageCanvas (
   return PablCanvasEndFrame (&Ctx);
 }
 
+STATIC INT32
+MeasureAlignedDeviceInfoLayout (
+  IN  CONST PABL_CANVAS_CTX  *Ctx,
+  IN  INT32                   ListW,
+  IN  CONST PABL_DEVINFO_ROW *Rows,
+  IN  UINT32                  RowCount,
+  IN  UINT32                  FontPx,
+  IN  INT32                   RowGap,
+  OUT INT32                  *OutKeyFieldW,
+  OUT INT32                  *OutSepXOffset,
+  OUT INT32                  *OutValXOffset,
+  OUT INT32                  *OutValAvailW,
+  OUT INT32                  *OutRowHeights
+  )
+{
+  INT32  LineH = (INT32)PablCanvasLineHeight (FontPx);
+  INT32  MaxAllowedKeyW = (Ctx->ScreenW >= Ctx->ScreenH)
+                              ? ((ListW * 35) / 100)
+                              : ((ListW * 44) / 100);
+  INT32  KeyFieldW = 0;
+  INT32  SepLeftGap;
+  INT32  SepRightGap;
+  INT32  ColonW;
+  INT32  SepXOffset;
+  INT32  ValXOffset;
+  INT32  ValAvailW;
+  INT32  TotalH = 0;
+  UINT32 i;
+
+  for (i = 0U; i < RowCount; i++) {
+    INT32 Kw = (INT32)PablCanvasMeasureText (Rows[i].Key, FontPx, TRUE);
+    if (Kw > KeyFieldW) {
+      KeyFieldW = Kw;
+    }
+  }
+  if (KeyFieldW > MaxAllowedKeyW) {
+    KeyFieldW = MaxAllowedKeyW;
+  }
+
+  SepLeftGap = (INT32)(FontPx / 3U);
+  if (SepLeftGap < 6) {
+    SepLeftGap = 6;
+  }
+  if (SepLeftGap > 16) {
+    SepLeftGap = 16;
+  }
+
+  SepRightGap = (INT32)(FontPx / 2U);
+  if (SepRightGap < 10) {
+    SepRightGap = 10;
+  }
+  if (SepRightGap > 24) {
+    SepRightGap = 24;
+  }
+
+  ColonW = (INT32)PablCanvasMeasureText (":", FontPx, TRUE);
+  SepXOffset = KeyFieldW + SepLeftGap;
+  ValXOffset = SepXOffset + ColonW + SepRightGap;
+  ValAvailW = ListW - ValXOffset;
+  if (ValAvailW < 40) {
+    ValAvailW = 40;
+  }
+
+  for (i = 0U; i < RowCount; i++) {
+    BOOLEAN ValBold = (Rows[i].LegacyColor != BGR_WHITE);
+    UINT32  SingleW = PablCanvasMeasureText (Rows[i].Value, FontPx, ValBold);
+    INT32   Rh = LineH;
+
+    if ((INT32)SingleW > ValAvailW) {
+      INT32 MaxWrapH = (LineH * 2) + 4;
+      INT32 WrapH = PablCanvasDrawTextWrapped (
+          NULL, 0, 0, ValAvailW, MaxWrapH,
+          Rows[i].Value, FontPx, ValBold, PablRgb (0, 0, 0), 2, TRUE);
+      if (WrapH > Rh) {
+        Rh = WrapH;
+      }
+    }
+    if (OutRowHeights != NULL) {
+      OutRowHeights[i] = Rh;
+    }
+    TotalH += Rh;
+    if ((i + 1U) < RowCount) {
+      TotalH += RowGap;
+    }
+  }
+
+  if (OutKeyFieldW != NULL) {
+    *OutKeyFieldW = KeyFieldW;
+  }
+  if (OutSepXOffset != NULL) {
+    *OutSepXOffset = SepXOffset;
+  }
+  if (OutValXOffset != NULL) {
+    *OutValXOffset = ValXOffset;
+  }
+  if (OutValAvailW != NULL) {
+    *OutValAvailW = ValAvailW;
+  }
+  return TotalH;
+}
+
 STATIC VOID
-DrawBreedInfoTableCard (
+DrawAlignedDeviceInfoList (
   IN OUT PABL_CANVAS_CTX        *Ctx,
-  IN     INT32                   BoxX,
-  IN     INT32                   BoxY,
-  IN     INT32                   BoxW,
-  IN     INT32                   BoxH,
-  IN     CONST CHAR8            *SectionTitle,
+  IN     INT32                   AreaX,
+  IN     INT32                   AreaY,
+  IN     INT32                   AreaW,
+  IN     INT32                   AreaH,
   IN     CONST PABL_DEVINFO_ROW *Rows,
   IN     UINT32                  RowCount
   )
 {
-  INT32  Pad = 8;
-  INT32  HdrH;
-  INT32  TableX;
-  INT32  TableY;
-  INT32  TableW;
-  INT32  TableAvailH;
-  INT32  RowH;
+  UINT32 Candidates[3];
   UINT32 FontPx;
-  INT32  KeyColW;
-  INT32  ValColW;
+  INT32  PadX;
+  INT32  PadY;
+  INT32  ListX;
+  INT32  ListW;
+  INT32  ListAvailH;
+  INT32  LineH;
+  INT32  RowGap;
+  INT32  KeyFieldW = 0;
+  INT32  SepXOffset = 0;
+  INT32  ValXOffset = 0;
+  INT32  ValAvailW = 0;
+  INT32  RowHeights[PABL_MAX_DEVINFO_ROWS];
+  INT32  TotalH = 0;
+  INT32  CurY;
+  UINT32 c;
   UINT32 i;
 
-  if ((Ctx == NULL) || (RowCount == 0U) || (BoxW <= 40) || (BoxH <= 40)) {
+  if ((Ctx == NULL) || (Rows == NULL) || (RowCount == 0U) ||
+      (RowCount > PABL_MAX_DEVINFO_ROWS) || (AreaW <= 60) || (AreaH <= 40)) {
     return;
   }
 
-  PablCanvasDrawBox (Ctx, BoxX, BoxY, BoxW, BoxH,
-                     Ctx->Theme.CardBg, Ctx->Theme.BorderNormal,
-                     Ctx->BorderThin);
-
-  HdrH = (INT32)PablCanvasLineHeight (Ctx->FontBodyPx) + 10;
-  PablCanvasDrawBox (Ctx, BoxX + Pad, BoxY + Pad, BoxW - (Pad * 2), HdrH,
-                     Ctx->Theme.CardHdrBg, Ctx->Theme.CardHdrBorder,
-                     Ctx->BorderThin);
-  PablCanvasDrawTextEllipsis (Ctx, BoxX + Pad + 8, BoxY + Pad + 5,
-                              BoxW - (Pad * 2) - 16, SectionTitle,
-                              Ctx->FontBodyPx, TRUE, Ctx->Theme.TextPrimary);
-
-  TableX = BoxX + Pad;
-  TableY = BoxY + Pad + HdrH + 6;
-  TableW = BoxW - (Pad * 2);
-  TableAvailH = (BoxY + BoxH - Pad) - TableY;
-  if (TableAvailH < (INT32)(RowCount * 16U)) {
-    TableAvailH = (INT32)(RowCount * 16U);
+  PadX = (AreaW / 80 > 8) ? (AreaW / 80) : 8;
+  if (PadX > 24) {
+    PadX = 24;
+  }
+  PadY = (AreaH / 64 > 6) ? (AreaH / 64) : 6;
+  if (PadY > 20) {
+    PadY = 20;
   }
 
-  RowH = TableAvailH / (INT32)RowCount;
+  ListX = AreaX + PadX;
+  ListW = AreaW - (PadX * 2);
+  ListAvailH = AreaH - (PadY * 2);
+
+  Candidates[0] = Ctx->FontSloganPx;
+  Candidates[1] = Ctx->FontBodyPx;
+  Candidates[2] = Ctx->FontSmallPx;
   FontPx = Ctx->FontSmallPx;
-  if (RowH >= (INT32)(PablCanvasLineHeight (Ctx->FontBodyPx) + 10U)) {
-    FontPx = Ctx->FontBodyPx;
-  } else if (RowH < (INT32)(PablCanvasLineHeight (FontPx) + 4U)) {
-    UINT32 Fitted = (RowH > 6) ? (UINT32)(((RowH - 4) * 36) / 42) : 10U;
-    if (Fitted < 10U) {
-      Fitted = 10U;
+  RowGap = 8;
+
+  for (c = 0U; c < ARRAY_SIZE (Candidates); c++) {
+    UINT32 CandPx = Candidates[c];
+    INT32  CandLineH = (INT32)PablCanvasLineHeight (CandPx);
+    INT32  CandGap = CandLineH / 3;
+
+    if (CandGap < 6) {
+      CandGap = 6;
     }
-    FontPx = Fitted;
+    if (CandGap > 20) {
+      CandGap = 20;
+    }
+    TotalH = MeasureAlignedDeviceInfoLayout (
+        Ctx, ListW, Rows, RowCount, CandPx, CandGap,
+        &KeyFieldW, &SepXOffset, &ValXOffset, &ValAvailW, RowHeights);
+    FontPx = CandPx;
+    RowGap = CandGap;
+    if (TotalH <= ListAvailH) {
+      break;
+    }
   }
 
-  KeyColW = (TableW * 35) / 100;
-  ValColW = TableW - KeyColW;
+  /* Shrink further only on very compact viewports if still overflowing */
+  while ((TotalH > ListAvailH) && (FontPx > 12U)) {
+    FontPx -= 2U;
+    RowGap = (INT32)PablCanvasLineHeight (FontPx) / 4;
+    if (RowGap < 4) {
+      RowGap = 4;
+    }
+    TotalH = MeasureAlignedDeviceInfoLayout (
+        Ctx, ListW, Rows, RowCount, FontPx, RowGap,
+        &KeyFieldW, &SepXOffset, &ValXOffset, &ValAvailW, RowHeights);
+  }
 
+  /* Gently expand inter-row spacing up to a balanced cap when ample room exists */
+  LineH = (INT32)PablCanvasLineHeight (FontPx);
+  if ((TotalH < ListAvailH) && (RowCount > 1U)) {
+    INT32 MaxComfortGap = (LineH * 2) / 3;
+    INT32 ExtraPerGap = (ListAvailH - TotalH) / (INT32)(RowCount - 1U);
+    INT32 NewGap = RowGap + ExtraPerGap;
+    if (NewGap > MaxComfortGap) {
+      NewGap = MaxComfortGap;
+    }
+    if (NewGap > RowGap) {
+      RowGap = NewGap;
+      TotalH = MeasureAlignedDeviceInfoLayout (
+          Ctx, ListW, Rows, RowCount, FontPx, RowGap,
+          &KeyFieldW, &SepXOffset, &ValXOffset, &ValAvailW, RowHeights);
+    }
+  }
+
+  CurY = AreaY + PadY;
+  PablCanvasSetClip (Ctx, AreaX, AreaY, AreaW, AreaH);
   for (i = 0U; i < RowCount; i++) {
-    INT32 Ry = TableY + ((INT32)i * RowH);
-    INT32 Rh = ((i + 1U) == RowCount)
-                   ? ((TableY + TableAvailH) - Ry)
-                   : (RowH + Ctx->BorderThin);
-    INT32 TextOffY = (Rh - (INT32)PablCanvasLineHeight (FontPx)) / 2;
+    INT32                         Rh = RowHeights[i];
+    BOOLEAN                       ValBold = (Rows[i].LegacyColor != BGR_WHITE);
     EFI_GRAPHICS_OUTPUT_BLT_PIXEL ValCol =
         PablCanvasMapSemanticColor (&Ctx->Theme, Rows[i].LegacyColor);
 
-    PablCanvasDrawBox (Ctx, TableX, Ry, KeyColW + Ctx->BorderThin, Rh,
-                       Ctx->Theme.TableKeyBg, Ctx->Theme.BorderSubtle,
-                       Ctx->BorderThin);
-    PablCanvasDrawBox (Ctx, TableX + KeyColW, Ry, ValColW, Rh,
-                       Ctx->Theme.CardBg, Ctx->Theme.BorderSubtle,
-                       Ctx->BorderThin);
-
-    PablCanvasDrawTextEllipsis (Ctx, TableX + 8, Ry + TextOffY,
-                                KeyColW - 14, Rows[i].Key,
-                                FontPx, TRUE, Ctx->Theme.TextPrimary);
-    {
-      INT32   LineH = (INT32)PablCanvasLineHeight (FontPx);
-      BOOLEAN ValBold = (Rows[i].LegacyColor != BGR_WHITE);
-      UINT32  SingleW = PablCanvasMeasureText (Rows[i].Value, FontPx, ValBold);
-      if (((INT32)SingleW > (ValColW - 16)) && (Rh >= ((LineH * 2) + 6))) {
-        INT32 WrapH = PablCanvasDrawTextWrapped (
-            NULL, 0, 0, ValColW - 16, Rh - 4,
-            Rows[i].Value, FontPx, ValBold, ValCol, 2, TRUE);
-        INT32 WrapY = Ry + ((Rh - WrapH) / 2);
-        if (WrapY < (Ry + 2)) {
-          WrapY = Ry + 2;
-        }
-        PablCanvasDrawTextWrapped (
-            Ctx, TableX + KeyColW + 8, WrapY, ValColW - 16, Rh - 4,
-            Rows[i].Value, FontPx, ValBold, ValCol, 2, FALSE);
-      } else {
-        PablCanvasDrawTextEllipsis (Ctx, TableX + KeyColW + 8, Ry + TextOffY,
-                                    ValColW - 16, Rows[i].Value,
-                                    FontPx, ValBold, ValCol);
-      }
+    if ((CurY + LineH) > (AreaY + AreaH)) {
+      break;
     }
+
+    PablCanvasDrawTextEllipsis (
+        Ctx, ListX, CurY, KeyFieldW,
+        Rows[i].Key, FontPx, TRUE, Ctx->Theme.TextSecondary);
+    PablCanvasDrawText (
+        Ctx, ListX + SepXOffset, CurY,
+        ":", FontPx, TRUE, Ctx->Theme.TextMuted);
+
+    if (Rh > LineH) {
+      PablCanvasDrawTextWrapped (
+          Ctx, ListX + ValXOffset, CurY, ValAvailW, Rh + 2,
+          Rows[i].Value, FontPx, ValBold, ValCol, 2, FALSE);
+    } else {
+      PablCanvasDrawTextEllipsis (
+          Ctx, ListX + ValXOffset, CurY, ValAvailW,
+          Rows[i].Value, FontPx, ValBold, ValCol);
+    }
+
+    CurY += Rh + RowGap;
   }
+  PablCanvasResetClip (Ctx);
 }
 
 STATIC EFI_STATUS
@@ -2101,25 +2234,9 @@ RenderDeviceInfoPageCanvas (
     BoxAvailH = 80;
   }
 
-  if ((Ctx.ScreenW >= Ctx.ScreenH) && (RowCount > 6U)) {
-    /* Landscape: dual side-by-side Breed status tables */
-    UINT32 LeftCount = (RowCount + 1U) / 2U;
-    UINT32 RightCount = RowCount - LeftCount;
-    INT32  ColGap = 14;
-    INT32  ColW = (ContentW - ColGap) / 2;
-
-    DrawBreedInfoTableCard (&Ctx, ContentX, TopY, ColW, BoxAvailH,
-                            PablStr (STR_GUI_DEVINFO_SEC_ID),
-                            &Rows[0], LeftCount);
-    DrawBreedInfoTableCard (&Ctx, ContentX + ColW + ColGap, TopY,
-                            ContentW - ColW - ColGap, BoxAvailH,
-                            PablStr (STR_GUI_DEVINFO_SEC_BOOT),
-                            &Rows[LeftCount], RightCount);
-  } else if (RowCount > 0U) {
-    /* Portrait: single full-width Breed status table */
-    DrawBreedInfoTableCard (&Ctx, ContentX, TopY, ContentW, BoxAvailH,
-                            PablStr (STR_INFO_TITLE),
-                            &Rows[0], RowCount);
+  if (RowCount > 0U) {
+    DrawAlignedDeviceInfoList (&Ctx, ContentX, TopY, ContentW, BoxAvailH,
+                               &Rows[0], RowCount);
   }
 
   PablCanvasDrawBreedButton (&Ctx, ContentX, BtnY, ContentW, BtnH,

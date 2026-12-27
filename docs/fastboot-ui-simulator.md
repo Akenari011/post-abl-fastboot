@@ -1,6 +1,6 @@
 # Fastboot UI 渲染模拟器
 
-Fastboot UI 渲染模拟器用于在宿主机（Windows / Linux / WSL2）上直接编译并运行仓库内实际的图形化 Fastboot 2D Canvas 引擎、Metro 大磁贴与 Breed 表格/确认框视图、离线烘焙抗锯齿多语言字库、厂商扩展信息行与底部串口日志窗绘制代码，按指定分辨率输出像素级一致的界面预览与交互体验。
+Fastboot UI 渲染模拟器用于在宿主机（Windows / Linux / WSL2）上直接编译并运行仓库内实际的图形化 Fastboot 2D Canvas 引擎、Metro 大磁贴、对齐场宽的设备信息视图与 Breed 确认框视图、离线烘焙抗锯齿多语言字库、厂商扩展信息行与底部串口日志窗绘制代码，按指定分辨率输出像素级一致的界面预览与交互体验。
 
 ## 设计原理
 
@@ -8,7 +8,7 @@ Fastboot UI 渲染模拟器用于在宿主机（Windows / Linux / WSL2）上直�
 
 - `src_overlay/Platforms/QcomModulePkg/Library/BootLib/PablCanvas.c`（32-bpp 离屏帧缓冲与脏矩形 `GOP->Blt` 提交、基于 RTC 锚点的 Breed 日夜双色主题、`DejaVuSansMono` + `DroidSansFallbackFull` 36px `4-bit` 灰度双线性抗锯齿文字排版、矢量品牌 Logo 与磁贴几何图标绘制）
 - `src_overlay/Platforms/QcomModulePkg/Library/BootLib/DrawUI.c`（开机画面备份恢复与第一屏 `Y = 76%` 纯黑底抗锯齿叠加提示横幅）
-- `src_overlay/Platforms/QcomModulePkg/Library/BootLib/FastbootMenu.c`（横屏横向 / 竖屏纵向自适应等尺寸反色高亮 Metro 大磁贴主菜单、`Reboot Options` / `RPMB Options` / `PABL Settings` 二级磁贴页、`Device Info` Breed 带边框单/双栏键值表格、恢复原厂受限页及动态状态刷新）
+- `src_overlay/Platforms/QcomModulePkg/Library/BootLib/FastbootMenu.c`（横屏横向 / 竖屏纵向自适应等尺寸反色高亮 Metro 大磁贴主菜单、`Reboot Options` / `RPMB Options` / `PABL Settings` 二级磁贴页、`Device Info` 逐行对齐场宽键值信息页、恢复原厂受限页及动态状态刷新）
 - `src_overlay/Platforms/QcomModulePkg/Library/BootLib/UnlockMenu.c`（Breed 警告框 + 底部纵向双矩形按钮确认页：Bootloader 解锁/回锁、关键分区解锁/回锁、RPMB 清零防回滚、切换区域锁、校验启动模式切换，以及带标题栏右上角语言切换钮的首次启动用户许可协议页）
 - `src_overlay/Platforms/QcomModulePkg/Library/BootLib/MenuKeysDetection.c`（按键导航状态机、主启动目标与语言切换、`misc` 配置持久化）
 - `src_overlay/Platforms/QcomModulePkg/Library/PablI18nLib/PablI18nLib.c`（中英双语字符串表与 `4-bit` 抗锯齿 ASCII/CJK 字形查询）
@@ -91,7 +91,7 @@ python tools/fastboot_ui_sim/imagefv_extract.py TB522_Readback_+2/GeekFlashTool_
 python tools/fastboot_ui_sim/sim_server.py --headless --device sm8750/lenovo-tb522 --dump-png out_main_dark.png
 python tools/fastboot_ui_sim/sim_server.py --headless --device sm8750/lenovo-tb522 --set ui_language=1 --set late_night_enabled=1 --set late_night_hour=12 --dump-png out_main_light_zh.png
 
-# 进入 Device Info 表格页或 PABL Settings 子菜单
+# 进入 Device Info 信息页或 PABL Settings 子菜单
 python tools/fastboot_ui_sim/sim_server.py --headless --device sm8750/lenovo-tb522 --set ui_language=1 --keys DOWN,DOWN,DOWN,ENTER --dump-png out_devinfo_zh.png
 python tools/fastboot_ui_sim/sim_server.py --headless --device sm8750/lenovo-tb522 --keys DOWN,DOWN,DOWN,DOWN,ENTER --dump-png out_settings_en.png
 

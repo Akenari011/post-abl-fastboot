@@ -88,6 +88,7 @@
   ```
 
 - 若代码尚不能完全正常工作，须在 commit message 中如实标注（如 `wip` 并说明当前验证状态与未解决问题）。
+- 提交前确认 `git config user.name` 与 `git config user.email` 已设置为用户本人绑定 GitHub 的身份（可使用 `users.noreply.github.com` 隐私邮箱）；**禁止自行捏造或使用** `localhost`、`local`、`example.local` 等占位邮箱或 AI 代理默认名称。若当前环境未配置提交身份，先提示用户设置后再提交。
 - 提交前确认 `git status --short` **不包含** `TB522_Readback_+2/`、`ramdump_900e/`、`extracted_*`、`unpacked_*`、`output/`、`android_ota/build/`、`android_ota/output/`、`tools/fastboot_ui_sim/build/`、`tools/fastboot_ui_sim/sim_config.local.json`、`uefi_app.img` 或 `*.log`。
 - **严禁 Squash Merge 与改写主干历史**：`main` 分支（及所有发布分支）**严禁使用 `git merge --squash`、GitHub Squash Merge、rebase 压缩或历史改写**。PABL-FB 与 Android 模块的整数版本号（`versionCode`）均直接来源于线性提交计数（`git rev-list --count HEAD`）。
 - **不要推送（`git push`）或发布 Release**，除非用户明确指令要求推送。

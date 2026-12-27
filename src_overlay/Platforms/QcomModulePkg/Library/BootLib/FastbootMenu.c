@@ -1392,8 +1392,8 @@ RenderLandscapeMetroTile (
 
   Pad = (W / 14 > 10) ? (W / 14) : 10;
   IconSz = (H / 5 > 20) ? (H / 5) : 20;
-  if (IconSz > (W / 3)) {
-    IconSz = W / 3;
+  if (IconSz > ((W * 38) / 100)) {
+    IconSz = (W * 38) / 100;
   }
 
   AsciiSPrint (IdxStr, sizeof (IdxStr), "%02u", IndexZeroBased + 1U);
@@ -1404,16 +1404,25 @@ RenderLandscapeMetroTile (
                           Y + Thick + AccentH + (Pad / 2),
                           IconSz, Tile->Icon, IconCol);
 
-  PillH = (INT32)PablCanvasLineHeight (Ctx->FontSmallPx) + 10;
-  if (Tile->Badge[0] != '\0') {
-    INT32 PillY = Y + H - Pad - PillH;
-    INT32 PillW = W - (Pad * 2);
-    if ((PillW > 20) && (PillY > (Y + IconSz + Pad))) {
-      PablCanvasDrawBox (Ctx, X + Pad, PillY, PillW, PillH,
-                         PillBg, PillBorder, Ctx->BorderThin);
-      PablCanvasDrawTextCentered (Ctx, X + Pad, PillY, PillW, PillH,
-                                  Tile->Badge, Ctx->FontSmallPx, TRUE,
-                                  PillText);
+  {
+    UINT32 PillFontPx = Ctx->FontBodyPx;
+    INT32  PillW = W - (Pad * 2);
+
+    if ((Tile->Badge[0] != '\0') && (PillW > 20) &&
+        ((INT32)PablCanvasMeasureText (Tile->Badge, PillFontPx, TRUE) >
+         (PillW - 16))) {
+      PillFontPx = Ctx->FontSmallPx;
+    }
+    PillH = (INT32)PablCanvasLineHeight (PillFontPx) + 18;
+    if (Tile->Badge[0] != '\0') {
+      INT32 PillY = Y + H - Pad - PillH;
+      if ((PillW > 20) && (PillY > (Y + IconSz + Pad))) {
+        PablCanvasDrawBox (Ctx, X + Pad, PillY, PillW, PillH,
+                           PillBg, PillBorder, Ctx->BorderThin);
+        PablCanvasDrawTextCentered (Ctx, X + Pad, PillY, PillW, PillH,
+                                    Tile->Badge, PillFontPx, TRUE,
+                                    PillText);
+      }
     }
   }
 
@@ -1479,19 +1488,19 @@ RenderPortraitMetroTile (
                       H - (Thick * 2), AccentCol);
 
   PadX = (W / 32 > 14) ? (W / 32) : 14;
-  MaxIconSz = (INT32)(Ctx->FontTitlePx * 2U) + 12;
+  MaxIconSz = (INT32)(Ctx->FontTileTitlePx * 2U) + 12;
   if (MaxIconSz > (W / 8)) {
     MaxIconSz = W / 8;
   }
   if (MaxIconSz < 24) {
     MaxIconSz = 24;
   }
-  IconSz = (H * 38) / 100;
+  IconSz = (H * 42) / 100;
   if (IconSz > MaxIconSz) {
     IconSz = MaxIconSz;
   }
-  if (IconSz > (H - 24)) {
-    IconSz = H - 24;
+  if (IconSz > (H - 18)) {
+    IconSz = H - 18;
   }
   if (IconSz < 20) {
     IconSz = 20;
@@ -1538,42 +1547,51 @@ RenderPortraitMetroTile (
   }
 
   TitleX = IconX + IconSz + PadX;
-  TitleFontPx = (H >= ((INT32)PablCanvasLineHeight (Ctx->FontTitlePx) * 3))
-                    ? Ctx->FontTitlePx
-                    : Ctx->FontTileTitlePx;
+  TitleFontPx = Ctx->FontTileTitlePx;
   TitleLineH = (INT32)PablCanvasLineHeight (TitleFontPx);
   DescLineH = (INT32)PablCanvasLineHeight (Ctx->FontSmallPx);
 
   if (RightLimitX > (TitleX + 24)) {
     INT32   MaxTitleW = RightLimitX - TitleX;
     BOOLEAN ShowSubDesc = (Tile->Desc[0] != '\0') &&
-                          (H >= (TitleLineH + DescLineH + 40));
+                          (H >= (TitleLineH + DescLineH + 22));
 
     if (ShowSubDesc) {
-      INT32 TitleBlockH = TitleLineH;
+      INT32  TitleBlockH = TitleLineH;
       UINT32 SingleTitleW = PablCanvasMeasureText (Tile->Title, TitleFontPx, TRUE);
-      INT32 DescMaxLines =
-          (H >= (TitleLineH + (DescLineH * 3) + 44))
-              ? 3
-              : ((H >= (TitleLineH + (DescLineH * 2) + 36)) ? 2 : 1);
-      INT32 DescMaxH = (DescLineH * DescMaxLines) + (DescMaxLines * 3) + 4;
-      INT32 DescBlockH;
-      INT32 BlockGap = 8;
-      INT32 TotalTextH;
-      INT32 BlockTopY;
+      INT32  DescMaxLines =
+          (H >= (TitleLineH + (DescLineH * 2) + 32)) ? 2 : 1;
+      INT32  DescMaxH = (DescLineH * DescMaxLines) + (DescMaxLines * 2) + 2;
+      INT32  DescBlockH;
+      INT32  BlockGap = 4;
+      INT32  TotalTextH;
+      INT32  BlockTopY;
 
       if (((INT32)SingleTitleW > MaxTitleW) &&
-          (H >= ((TitleLineH * 2) + DescLineH + 48))) {
+          (H >= ((TitleLineH * 2) + DescLineH + 28))) {
         TitleBlockH = PablCanvasDrawTextWrapped (
             NULL, 0, 0, MaxTitleW, (TitleLineH * 2) + 4,
             Tile->Title, TitleFontPx, TRUE, TitleCol, 2, TRUE);
       }
 
-      DescBlockH = PablCanvasDrawTextWrapped (
-          NULL, 0, 0, MaxTitleW, DescMaxH,
-          Tile->Desc, Ctx->FontSmallPx, FALSE, SubCol, 3, TRUE);
-      if (DescBlockH <= 0) {
+      if (DescMaxLines == 2) {
+        INT32 UnboundedDescH = PablCanvasDrawTextWrapped (
+            NULL, 0, 0, MaxTitleW, DescMaxH + (DescLineH * 4),
+            Tile->Desc, Ctx->FontSmallPx, FALSE, SubCol, 2, TRUE);
+        if (UnboundedDescH > DescMaxH) {
+          DescMaxLines = 1;
+        }
+      }
+
+      if (DescMaxLines == 1) {
         DescBlockH = DescLineH;
+      } else {
+        DescBlockH = PablCanvasDrawTextWrapped (
+            NULL, 0, 0, MaxTitleW, DescMaxH,
+            Tile->Desc, Ctx->FontSmallPx, FALSE, SubCol, 2, TRUE);
+        if (DescBlockH <= 0) {
+          DescBlockH = DescLineH;
+        }
       }
 
       TotalTextH = TitleBlockH + BlockGap + DescBlockH;
@@ -1589,10 +1607,16 @@ RenderPortraitMetroTile (
             Tile->Title, TitleFontPx, TRUE, TitleCol);
       }
 
-      PablCanvasDrawTextWrapped (
-          Ctx, TitleX, BlockTopY + TitleBlockH + BlockGap,
-          MaxTitleW, DescMaxH,
-          Tile->Desc, Ctx->FontSmallPx, FALSE, SubCol, 3, FALSE);
+      if (DescMaxLines == 1) {
+        PablCanvasDrawTextEllipsis (
+            Ctx, TitleX, BlockTopY + TitleBlockH + BlockGap, MaxTitleW,
+            Tile->Desc, Ctx->FontSmallPx, FALSE, SubCol);
+      } else {
+        PablCanvasDrawTextWrapped (
+            Ctx, TitleX, BlockTopY + TitleBlockH + BlockGap,
+            MaxTitleW, DescMaxH,
+            Tile->Desc, Ctx->FontSmallPx, FALSE, SubCol, 2, FALSE);
+      }
     } else {
       UINT32 SingleW = PablCanvasMeasureText (Tile->Title, TitleFontPx, TRUE);
       if (((INT32)SingleW <= MaxTitleW) || (H < ((TitleLineH * 2) + 12))) {
@@ -1643,11 +1667,17 @@ RenderMetroTilePageCanvas (
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL DescAccent;
   INT32                         ContentX;
   INT32                         ContentW;
+  INT32                         HeaderBottomY;
   INT32                         CurY;
   INT32                         BottomLimitY;
+  UINT32                        DescFontPx;
   INT32                         DescLineH;
+  INT32                         DescPadY;
   INT32                         DescBoxH;
   INT32                         DescBoxY;
+  INT32                         DescTextW;
+  INT32                         DescTextH;
+  INT32                         DescTextY;
   INT32                         StripTopY;
   INT32                         StripAvailH;
   UINT32                        i;
@@ -1669,8 +1699,9 @@ RenderMetroTilePageCanvas (
 
   AsciiSPrint (IdxBadge, sizeof (IdxBadge), "%u / %u",
                SelectedIndex + 1U, Page->OptionCount);
-  CurY = PablCanvasDrawBreedHeader (&Ctx, GetBreadcrumbForPage (Page->PageId),
-                                    IdxBadge, FALSE);
+  HeaderBottomY = PablCanvasDrawBreedHeader (
+      &Ctx, GetBreadcrumbForPage (Page->PageId), IdxBadge, FALSE);
+  CurY = HeaderBottomY;
 
   if (Page->PageId == FASTBOOT_MENU_PAGE_MAIN) {
     CurY = DrawMainMenuStatusAndAlerts (&Ctx, CurY);
@@ -1681,11 +1712,25 @@ RenderMetroTilePageCanvas (
   BottomLimitY = (INT32)Ctx.ViewportH - Ctx.MarginY -
                  (Ctx.SplitSerialActive ? Ctx.BorderStrong : 0);
 
-  /* Bottom description box under the Metro tile region */
-  DescLineH = (INT32)PablCanvasLineHeight (Ctx.FontBodyPx);
-  DescBoxH = (DescLineH * 2) + 18;
-  if ((BottomLimitY - CurY) < (DescBoxH + 110)) {
-    DescBoxH = DescLineH + 14;
+  /* Tall bottom detail row under the Metro tile region */
+  DescFontPx = Ctx.FontSloganPx;
+  DescLineH = (INT32)PablCanvasLineHeight (DescFontPx);
+  DescPadY = (INT32)(DescFontPx / 3U);
+  if (DescPadY < 10) {
+    DescPadY = 10;
+  }
+  if (DescPadY > 20) {
+    DescPadY = 20;
+  }
+  DescBoxH = (DescLineH * 3) + (DescPadY * 2);
+  if (DescBoxH < (((BottomLimitY - HeaderBottomY) * 11) / 100)) {
+    DescBoxH = ((BottomLimitY - HeaderBottomY) * 11) / 100;
+  }
+  if ((BottomLimitY - CurY) < (DescBoxH + 140)) {
+    DescBoxH = (DescLineH * 2) + 20;
+    if ((BottomLimitY - CurY) < (DescBoxH + 100)) {
+      DescBoxH = DescLineH + 14;
+    }
   }
   DescBoxY = BottomLimitY - DescBoxH;
 
@@ -1696,17 +1741,26 @@ RenderMetroTilePageCanvas (
                      Ctx.Theme.CardBg, Ctx.Theme.BorderStrong, Ctx.BorderThin);
   PablCanvasFillRect (&Ctx, ContentX, DescBoxY, Ctx.BorderStrong * 2, DescBoxH,
                       DescAccent);
+  DescTextW = ContentW - (Ctx.BorderStrong * 2) - 28;
+  DescTextH = PablCanvasDrawTextWrapped (
+      NULL, 0, 0, DescTextW, DescBoxH - 12,
+      Page->Tiles[SelectedIndex].Desc,
+      DescFontPx, FALSE, Ctx.Theme.TextPrimary, 4, TRUE);
+  DescTextY = DescBoxY + ((DescBoxH - DescTextH) / 2);
+  if (DescTextY < (DescBoxY + 6)) {
+    DescTextY = DescBoxY + 6;
+  }
   PablCanvasDrawTextWrapped (
       &Ctx,
-      ContentX + (Ctx.BorderStrong * 2) + 12,
-      DescBoxY + 8,
-      ContentW - (Ctx.BorderStrong * 2) - 24,
+      ContentX + (Ctx.BorderStrong * 2) + 14,
+      DescTextY,
+      DescTextW,
       DescBoxH - 12,
       Page->Tiles[SelectedIndex].Desc,
-      Ctx.FontBodyPx,
+      DescFontPx,
       FALSE,
       Ctx.Theme.TextPrimary,
-      2,
+      4,
       FALSE);
 
   StripTopY = CurY + 4;
@@ -1717,16 +1771,18 @@ RenderMetroTilePageCanvas (
 
   if (Ctx.ScreenW < Ctx.ScreenH) {
     /*
-     * Portrait devices: Vertical scrolling full-width Metro tile stack to
-     * maximize tall-screen area utilization. All tiles share uniform size.
+     * Portrait devices: Compact vertical scrolling full-width Metro tile stack
+     * using half the full-height slot budget per tile.
      */
-    UINT32 MaxVis = (StripAvailH >=
-                     (((INT32)PablCanvasLineHeight (Ctx.FontTileTitlePx) + 56) * 6))
-                        ? 6U
-                        : 5U;
-    UINT32 VisibleSlots = (Page->OptionCount < MaxVis)
-                              ? Page->OptionCount
-                              : MaxVis;
+    UINT32 BaseMaxVis = (StripAvailH >=
+                         (((INT32)PablCanvasLineHeight (Ctx.FontTileTitlePx) + 56) * 6))
+                            ? 6U
+                            : 5U;
+    UINT32 BaseVisibleSlots = (Page->OptionCount < BaseMaxVis)
+                                  ? Page->OptionCount
+                                  : BaseMaxVis;
+    INT32  BaseTileGapY;
+    INT32  BaseTileH;
     INT32  TileGapY;
     INT32  TileH;
     INT32  MinTileH;
@@ -1735,18 +1791,28 @@ RenderMetroTilePageCanvas (
     INT32  FocusTopInStack;
     INT32  ScrollY = 0;
 
-    if (VisibleSlots == 0U) {
-      VisibleSlots = 1U;
+    if (BaseVisibleSlots == 0U) {
+      BaseVisibleSlots = 1U;
     }
-    TileGapY = (StripAvailH / 64 > 8) ? (StripAvailH / 64) : 8;
-    if (TileGapY > 22) {
-      TileGapY = 22;
+    BaseTileGapY = (StripAvailH / 64 > 8) ? (StripAvailH / 64) : 8;
+    if (BaseTileGapY > 22) {
+      BaseTileGapY = 22;
     }
 
-    TileH = (StripAvailH - ((INT32)(VisibleSlots - 1U) * TileGapY)) /
-            (INT32)VisibleSlots;
+    BaseTileH = (StripAvailH - ((INT32)(BaseVisibleSlots - 1U) * BaseTileGapY)) /
+                (INT32)BaseVisibleSlots;
+    if (BaseTileH > (StripAvailH / 3)) {
+      BaseTileH = StripAvailH / 3;
+    }
+
+    TileGapY = (BaseTileGapY * 2) / 3;
+    if (TileGapY < 8) {
+      TileGapY = 8;
+    }
+
+    TileH = BaseTileH / 2;
     MinTileH = (INT32)PablCanvasLineHeight (Ctx.FontTileTitlePx) + 28;
-    MaxTileH = StripAvailH / 3;
+    MaxTileH = StripAvailH / 6;
     if (MaxTileH < MinTileH) {
       MaxTileH = MinTileH;
     }
@@ -1800,12 +1866,13 @@ RenderMetroTilePageCanvas (
     }
   } else {
     /*
-     * Landscape devices: Horizontal scrolling Metro big-tile strip with
-     * uniform tile dimensions (no zoom/resize on focus).
+     * Landscape devices: Horizontal scrolling Metro big-tile strip occupying
+     * 85% of the vertical space between the top header and the bottom detail row.
      */
     UINT32 Cols = (Page->OptionCount == 4U) ? 4U : 5U;
     INT32  TileGapX = (ContentW / 68 > 10) ? (ContentW / 68) : 10;
     INT32  TileW = (ContentW - ((INT32)(Cols - 1U) * TileGapX)) / (INT32)Cols;
+    INT32  HeaderToDescH = DescBoxY - HeaderBottomY;
     INT32  TileH;
     INT32  TotalStripW;
     INT32  FocusLeftInStrip;
@@ -1817,9 +1884,9 @@ RenderMetroTilePageCanvas (
       TileW = 110;
     }
 
-    TileH = (StripAvailH * 94) / 100;
-    if (TileH > ((TileW * 120) / 100)) {
-      TileH = (TileW * 120) / 100;
+    TileH = (HeaderToDescH * 85) / 100;
+    if (TileH > (StripAvailH - 8)) {
+      TileH = StripAvailH - 8;
     }
     if (TileH < 72) {
       TileH = (StripAvailH > 72) ? 72 : StripAvailH;
@@ -2015,9 +2082,21 @@ RenderDeviceInfoPageCanvas (
   BottomLimitY = (INT32)Ctx.ViewportH - Ctx.MarginY -
                  (Ctx.SplitSerialActive ? Ctx.BorderStrong : 0);
 
-  BtnH = (INT32)PablCanvasLineHeight (Ctx.FontBodyPx) + 18;
+  {
+    INT32 AvailH = BottomLimitY - TopY;
+    BtnH = (INT32)(PablCanvasLineHeight (Ctx.FontTileTitlePx) * 2U) + 20;
+    if (BtnH < ((AvailH * 8) / 100)) {
+      BtnH = (AvailH * 8) / 100;
+    }
+    if (BtnH > (AvailH / 5)) {
+      BtnH = AvailH / 5;
+    }
+    if (BtnH < 36) {
+      BtnH = 36;
+    }
+  }
   BtnY = BottomLimitY - BtnH;
-  BoxAvailH = (BtnY - 10) - TopY;
+  BoxAvailH = (BtnY - 12) - TopY;
   if (BoxAvailH < 80) {
     BoxAvailH = 80;
   }
@@ -2110,18 +2189,25 @@ RenderDeclinedRestorePageCanvas (
   BottomLimitY = (INT32)Ctx.ViewportH - Ctx.MarginY -
                  (Ctx.SplitSerialActive ? Ctx.BorderStrong : 0);
 
-  BtnH = (INT32)PablCanvasLineHeight (Ctx.FontSmallPx) + 12;
-  BtnStackH = ((INT32)Page->OptionCount * BtnH) +
-              (((INT32)Page->OptionCount - 1) * BtnGap);
-  if (BtnStackH > ((BottomLimitY - TopY) / 2)) {
-    BtnH = (((BottomLimitY - TopY) / 2) -
-            (((INT32)Page->OptionCount - 1) * BtnGap)) /
-           (INT32)Page->OptionCount;
-    if (BtnH < 22) {
-      BtnH = 22;
+  {
+    INT32 AvailH = BottomLimitY - TopY;
+    BtnGap = (AvailH / 140 > 8) ? (AvailH / 140) : 8;
+    if (BtnGap > 16) {
+      BtnGap = 16;
     }
+    BtnH = (INT32)(PablCanvasLineHeight (Ctx.FontBodyPx) * 2U) + 12;
     BtnStackH = ((INT32)Page->OptionCount * BtnH) +
                 (((INT32)Page->OptionCount - 1) * BtnGap);
+    if (BtnStackH > ((AvailH * 56) / 100)) {
+      BtnH = (((AvailH * 56) / 100) -
+              (((INT32)Page->OptionCount - 1) * BtnGap)) /
+             (INT32)Page->OptionCount;
+      if (BtnH < 24) {
+        BtnH = 24;
+      }
+      BtnStackH = ((INT32)Page->OptionCount * BtnH) +
+                  (((INT32)Page->OptionCount - 1) * BtnGap);
+    }
   }
 
   BtnTopY = BottomLimitY - BtnStackH;

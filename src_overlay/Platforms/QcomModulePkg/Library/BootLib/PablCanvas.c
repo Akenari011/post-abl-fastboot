@@ -458,10 +458,11 @@ PablCanvasBeginFrame (
   OutCtx->BorderThin = (INT32)ClampU32 (RefDim / 640U, 1U, 3U);
   OutCtx->BorderStrong = OutCtx->BorderThin * 2;
 
-  OutCtx->FontTitlePx     = ClampU32 ((RefDim * 36U) / 1080U, 15U, 64U);
-  OutCtx->FontTileTitlePx = ClampU32 ((RefDim * 32U) / 1080U, 14U, 56U);
-  OutCtx->FontBodyPx      = ClampU32 ((RefDim * 24U) / 1080U, 12U, 42U);
-  OutCtx->FontSmallPx     = ClampU32 ((RefDim * 20U) / 1080U, 11U, 34U);
+  OutCtx->FontTitlePx     = ClampU32 ((RefDim * 50U) / 1080U, 20U, 96U);
+  OutCtx->FontSloganPx    = ClampU32 ((RefDim * 28U) / 1080U, 14U, 54U);
+  OutCtx->FontTileTitlePx = ClampU32 ((RefDim * 32U) / 1080U, 14U, 72U);
+  OutCtx->FontBodyPx      = ClampU32 ((RefDim * 24U) / 1080U, 12U, 52U);
+  OutCtx->FontSmallPx     = ClampU32 ((RefDim * 20U) / 1080U, 11U, 42U);
 
   PablCanvasResetClip (OutCtx);
   return EFI_SUCCESS;
@@ -1356,15 +1357,34 @@ PablCanvasDrawBreedHeaderForLang (
   IN     BOOLEAN          IsDangerAccent
   )
 {
+  UINT32                        TitleFontPx;
+  UINT32                        TagFontPx;
+  UINT32                        BadgeFontPx;
   INT32                         TitleLineH;
   INT32                         TagLineH;
+  INT32                         BadgeLineH;
+  INT32                         TitleTagGap;
+  INT32                         VertPad;
+  INT32                         TagLineGap;
+  INT32                         TagBlockH;
+  INT32                         TextBlockH;
   INT32                         LogoSize;
+  INT32                         MaxLogoSize;
   INT32                         HdrTop;
   INT32                         HdrInnerH;
+  INT32                         TextTopY;
   INT32                         RuleY;
   INT32                         TextX;
   INT32                         RightLimitX;
   INT32                         FullRightX;
+  INT32                         BadgeH;
+  INT32                         BadgePadX;
+  INT32                         RtcW;
+  INT32                         ExtW = 0;
+  CONST CHAR8                  *TitleStr;
+  CONST CHAR8                  *TagStr;
+  CONST CHAR8                  *TagSplitSep = NULL;
+  BOOLEAN                       SplitTagAtSep = FALSE;
   CHAR8                         RtcBadge[48];
   CONST CHAR8                  *ThemeName;
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL RuleColor;
@@ -1373,21 +1393,99 @@ PablCanvasDrawBreedHeaderForLang (
     return 0;
   }
 
-  TitleLineH = (INT32)PablCanvasLineHeight (Ctx->FontTitlePx);
-  TagLineH   = (INT32)PablCanvasLineHeight (Ctx->FontSmallPx);
-  LogoSize   = TitleLineH + TagLineH + 6;
-  if (LogoSize < 36) {
-    LogoSize = 36;
+  TitleStr    = (BreadcrumbTitle != NULL) ? BreadcrumbTitle : "PABL-FB";
+  TagStr      = PablStrForLang (Lang, STR_GUI_HDR_TAGLINE);
+  TitleFontPx = Ctx->FontTitlePx;
+  TagFontPx   = Ctx->FontSloganPx;
+  BadgeFontPx = (Ctx->ScreenW >= Ctx->ScreenH)
+                    ? Ctx->FontBodyPx
+                    : Ctx->FontSmallPx;
+
+  TitleLineH  = (INT32)PablCanvasLineHeight (TitleFontPx);
+  TagLineH    = (INT32)PablCanvasLineHeight (TagFontPx);
+  BadgeLineH  = (INT32)PablCanvasLineHeight (BadgeFontPx);
+  TitleTagGap = ClampI32 (TitleLineH / 6, 6, 16);
+  VertPad     = ClampI32 (TitleLineH / 7, 5, 16);
+  TagLineGap  = ClampI32 (TagLineH / 8, 2, 6);
+
+  FullRightX = (INT32)Ctx->ScreenW - Ctx->MarginX;
+  MaxLogoSize = (INT32)Ctx->ScreenW / 5;
+  if (MaxLogoSize < 48) {
+    MaxLogoSize = 48;
+  }
+
+  /* Initial header height & logo sizing (grows if slogan wraps on narrow screens) */
+  LogoSize = TitleLineH + TitleTagGap + TagLineH + (VertPad * 2);
+  if (LogoSize < 48) {
+    LogoSize = 48;
+  }
+  if (LogoSize > MaxLogoSize) {
+    LogoSize = MaxLogoSize;
+  }
+
+  TextX = Ctx->MarginX + LogoSize + (Ctx->MarginX / 2) + 6;
+  TagBlockH = TagLineH;
+  TagSplitSep = AsciiStrStr (TagStr, "  |  ");
+  if (FullRightX > (TextX + 40)) {
+    INT32 TagAvailW = FullRightX - TextX;
+    if ((INT32)PablCanvasMeasureText (TagStr, TagFontPx, FALSE) > TagAvailW) {
+      if (TagSplitSep != NULL) {
+        SplitTagAtSep = TRUE;
+        TagBlockH = (TagLineH * 2) + TagLineGap;
+      } else {
+        TagBlockH = PablCanvasDrawTextWrapped (
+            NULL, 0, 0, TagAvailW, (TagLineH * 2) + TagLineGap + 4,
+            TagStr, TagFontPx, FALSE, Ctx->Theme.TextSecondary, TagLineGap, TRUE);
+        if (TagBlockH < TagLineH) {
+          TagBlockH = TagLineH;
+        }
+      }
+    }
+  }
+
+  TextBlockH = TitleLineH + TitleTagGap + TagBlockH;
+  HdrInnerH = TextBlockH + (VertPad * 2);
+  if (HdrInnerH < LogoSize) {
+    HdrInnerH = LogoSize;
+  }
+  LogoSize = (HdrInnerH <= MaxLogoSize) ? HdrInnerH : MaxLogoSize;
+  TextX = Ctx->MarginX + LogoSize + (Ctx->MarginX / 2) + 6;
+
+  /* Re-check slogan wrapping once final LogoSize settles */
+  if (FullRightX > (TextX + 40)) {
+    INT32 TagAvailW = FullRightX - TextX;
+    if ((INT32)PablCanvasMeasureText (TagStr, TagFontPx, FALSE) > TagAvailW) {
+      if (TagSplitSep != NULL) {
+        SplitTagAtSep = TRUE;
+        TagBlockH = (TagLineH * 2) + TagLineGap;
+      } else {
+        SplitTagAtSep = FALSE;
+        TagBlockH = PablCanvasDrawTextWrapped (
+            NULL, 0, 0, TagAvailW, (TagLineH * 2) + TagLineGap + 4,
+            TagStr, TagFontPx, FALSE, Ctx->Theme.TextSecondary, TagLineGap, TRUE);
+        if (TagBlockH < TagLineH) {
+          TagBlockH = TagLineH;
+        }
+      }
+    } else {
+      SplitTagAtSep = FALSE;
+      TagBlockH = TagLineH;
+    }
+    TextBlockH = TitleLineH + TitleTagGap + TagBlockH;
+    if ((TextBlockH + (VertPad * 2)) > HdrInnerH) {
+      HdrInnerH = TextBlockH + (VertPad * 2);
+      LogoSize = (HdrInnerH <= MaxLogoSize) ? HdrInnerH : MaxLogoSize;
+      TextX = Ctx->MarginX + LogoSize + (Ctx->MarginX / 2) + 6;
+    }
   }
 
   HdrTop = Ctx->MarginY;
-  HdrInnerH = LogoSize;
-  RuleY = HdrTop + HdrInnerH + (Ctx->MarginY / 2) + 2;
+  RuleY = HdrTop + HdrInnerH + (Ctx->MarginY / 2) + 4;
 
   PablCanvasDrawBrandLogo (
       Ctx,
       Ctx->MarginX,
-      HdrTop,
+      HdrTop + ((HdrInnerH - LogoSize) / 2),
       LogoSize,
       Ctx->Theme.BorderStrong,
       Ctx->BorderThin);
@@ -1405,63 +1503,100 @@ PablCanvasDrawBreedHeaderForLang (
                  ThemeName);
   }
 
-  FullRightX = (INT32)Ctx->ScreenW - Ctx->MarginX;
-  RightLimitX = FullRightX;
+  BadgeH = BadgeLineH + 10;
+  BadgePadX = ClampI32 ((INT32)(BadgeFontPx / 2U), 10, 18);
+  RtcW = (INT32)PablCanvasMeasureText (RtcBadge, BadgeFontPx, TRUE) +
+         (BadgePadX * 2);
+  RightLimitX = FullRightX - RtcW - 10;
+  if ((RightExtraBadge != NULL) && (RightExtraBadge[0] != '\0')) {
+    ExtW = (INT32)PablCanvasMeasureText (RightExtraBadge, BadgeFontPx, TRUE) +
+           (BadgePadX * 2);
+    RightLimitX -= (ExtW + 10);
+  }
+
+  /* Gracefully step down title font only if long title collides with badges */
+  if (RightLimitX > (TextX + 40)) {
+    while ((TitleFontPx > Ctx->FontTileTitlePx) &&
+           ((INT32)PablCanvasMeasureText (TitleStr, TitleFontPx, TRUE) >
+            (RightLimitX - TextX))) {
+      TitleFontPx -= 2U;
+    }
+    TitleLineH = (INT32)PablCanvasLineHeight (TitleFontPx);
+    TextBlockH = TitleLineH + TitleTagGap + TagBlockH;
+  }
+
+  TextTopY = HdrTop + ((HdrInnerH - TextBlockH) / 2);
+  if (TextTopY < HdrTop) {
+    TextTopY = HdrTop;
+  }
 
   /* Right-side compact Breed console badges aligned with the top title row */
   {
-    INT32 BadgeH = TagLineH + 6;
-    INT32 BadgePadX = 10;
-    INT32 RtcW = (INT32)PablCanvasMeasureText (RtcBadge, Ctx->FontSmallPx, TRUE) +
-                 (BadgePadX * 2);
-    INT32 RtcX = RightLimitX - RtcW;
-    INT32 BadgeY = HdrTop + ((TitleLineH > BadgeH) ? ((TitleLineH - BadgeH) / 2) : 0);
+    INT32 RtcX = FullRightX - RtcW;
+    INT32 BadgeY = TextTopY +
+                   ((TitleLineH > BadgeH) ? ((TitleLineH - BadgeH) / 2) : 0);
 
     PablCanvasDrawBox (Ctx, RtcX, BadgeY, RtcW, BadgeH,
                        Ctx->Theme.CardHdrBg, Ctx->Theme.CardHdrBorder,
                        Ctx->BorderThin);
     PablCanvasDrawTextCentered (Ctx, RtcX, BadgeY, RtcW, BadgeH,
-                                RtcBadge, Ctx->FontSmallPx, TRUE,
+                                RtcBadge, BadgeFontPx, TRUE,
                                 Ctx->Theme.TextPrimary);
-    RightLimitX = RtcX - 8;
 
     if ((RightExtraBadge != NULL) && (RightExtraBadge[0] != '\0')) {
-      INT32 ExtW = (INT32)PablCanvasMeasureText (RightExtraBadge,
-                                                 Ctx->FontSmallPx, TRUE) +
-                   (BadgePadX * 2);
-      INT32 ExtX = RightLimitX - ExtW;
+      INT32 ExtX = RtcX - 10 - ExtW;
       PablCanvasDrawBox (Ctx, ExtX, BadgeY, ExtW, BadgeH,
                          Ctx->Theme.CardBg, Ctx->Theme.BorderNormal,
                          Ctx->BorderThin);
       PablCanvasDrawTextCentered (Ctx, ExtX, BadgeY, ExtW, BadgeH,
-                                  RightExtraBadge, Ctx->FontSmallPx, TRUE,
+                                  RightExtraBadge, BadgeFontPx, TRUE,
                                   Ctx->Theme.SemanticInfo);
-      RightLimitX = ExtX - 8;
     }
   }
 
-  TextX = Ctx->MarginX + LogoSize + (Ctx->MarginX / 2) + 4;
   if (RightLimitX > (TextX + 40)) {
     PablCanvasDrawTextEllipsis (
         Ctx,
         TextX,
-        HdrTop,
+        TextTopY,
         RightLimitX - TextX,
-        (BreadcrumbTitle != NULL) ? BreadcrumbTitle : "PABL-FB",
-        Ctx->FontTitlePx,
+        TitleStr,
+        TitleFontPx,
         TRUE,
         IsDangerAccent ? Ctx->Theme.SemanticErr : Ctx->Theme.TextPrimary);
   }
   if (FullRightX > (TextX + 40)) {
-    PablCanvasDrawTextEllipsis (
-        Ctx,
-        TextX,
-        HdrTop + TitleLineH + 4,
-        FullRightX - TextX,
-        PablStrForLang (Lang, STR_GUI_HDR_TAGLINE),
-        Ctx->FontSmallPx,
-        FALSE,
-        Ctx->Theme.TextSecondary);
+    INT32 TagY = TextTopY + TitleLineH + TitleTagGap;
+    INT32 TagAvailW = FullRightX - TextX;
+    if (SplitTagAtSep && (TagSplitSep != NULL)) {
+      CHAR8 Line1Buf[128];
+      UINTN Line1Len = (UINTN)(TagSplitSep - TagStr);
+      CONST CHAR8 *Line2Str = TagSplitSep + 5U;
+
+      if (Line1Len >= sizeof (Line1Buf)) {
+        Line1Len = sizeof (Line1Buf) - 1U;
+      }
+      AsciiStrnCpyS (Line1Buf, sizeof (Line1Buf), TagStr, Line1Len);
+      PablCanvasDrawTextEllipsis (
+          Ctx, TextX, TagY, TagAvailW,
+          Line1Buf, TagFontPx, FALSE, Ctx->Theme.TextSecondary);
+      PablCanvasDrawTextEllipsis (
+          Ctx, TextX, TagY + TagLineH + TagLineGap, TagAvailW,
+          Line2Str, TagFontPx, FALSE, Ctx->Theme.TextSecondary);
+    } else {
+      PablCanvasDrawTextWrapped (
+          Ctx,
+          TextX,
+          TagY,
+          TagAvailW,
+          (TagLineH * 2) + TagLineGap + 4,
+          TagStr,
+          TagFontPx,
+          FALSE,
+          Ctx->Theme.TextSecondary,
+          TagLineGap,
+          FALSE);
+    }
   }
 
   RuleColor = IsDangerAccent ? Ctx->Theme.AlertDangerBorder
@@ -1474,7 +1609,7 @@ PablCanvasDrawBreedHeaderForLang (
       Ctx->BorderStrong,
       RuleColor);
 
-  return RuleY + Ctx->BorderStrong + (Ctx->MarginY / 2) + 4;
+  return RuleY + Ctx->BorderStrong + (Ctx->MarginY / 2) + 6;
 }
 
 INT32
@@ -1548,16 +1683,29 @@ PablCanvasDrawBreedButton (
                         H - (Thick * 2), AccentCol);
   }
 
-  PablCanvasDrawTextCentered (
-      Ctx,
-      X + 8,
-      Y,
-      W - 16,
-      H,
-      (Label != NULL) ? Label : "",
-      Ctx->FontBodyPx,
-      Focused,
-      TextCol);
+  {
+    CONST CHAR8 *TextStr = (Label != NULL) ? Label : "";
+    UINT32       BtnFontPx =
+        (H >= ((INT32)PablCanvasLineHeight (Ctx->FontTileTitlePx) + 24))
+            ? Ctx->FontTileTitlePx
+            : Ctx->FontBodyPx;
+
+    if ((BtnFontPx > Ctx->FontBodyPx) &&
+        ((INT32)PablCanvasMeasureText (TextStr, BtnFontPx, Focused) > (W - 24))) {
+      BtnFontPx = Ctx->FontBodyPx;
+    }
+
+    PablCanvasDrawTextCentered (
+        Ctx,
+        X + 8,
+        Y,
+        W - 16,
+        H,
+        TextStr,
+        BtnFontPx,
+        Focused,
+        TextCol);
+  }
 }
 
 VOID

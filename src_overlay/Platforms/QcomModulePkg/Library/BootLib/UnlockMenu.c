@@ -370,18 +370,28 @@ RenderModalCanvas (
                  (Ctx.SplitSerialActive ? Ctx.BorderStrong : 0);
 
   /* Two stacked rectangular main buttons at the bottom (never Metro tiles) */
-  BtnH = (INT32)PablCanvasLineHeight (Ctx.FontBodyPx) + 18;
-  BtnStackH = (BtnH * 2) + BtnGap;
-  if (BtnStackH > ((BottomLimitY - TopY) * 2 / 5)) {
-    BtnH = (((BottomLimitY - TopY) * 2 / 5) - BtnGap) / 2;
-    if (BtnH < 28) {
-      BtnH = 28;
+  {
+    INT32 AvailH = BottomLimitY - TopY;
+    BtnGap = (AvailH / 90 > 12) ? (AvailH / 90) : 12;
+    if (BtnGap > 24) {
+      BtnGap = 24;
+    }
+    BtnH = (INT32)(PablCanvasLineHeight (Ctx.FontTileTitlePx) * 2U) + 24;
+    if (BtnH < ((AvailH * 7) / 100)) {
+      BtnH = (AvailH * 7) / 100;
     }
     BtnStackH = (BtnH * 2) + BtnGap;
+    if (BtnStackH > ((AvailH * 2) / 5)) {
+      BtnH = (((AvailH * 2) / 5) - BtnGap) / 2;
+      if (BtnH < 32) {
+        BtnH = 32;
+      }
+      BtnStackH = (BtnH * 2) + BtnGap;
+    }
   }
   BtnTopY = BottomLimitY - BtnStackH;
 
-  CardH = (BtnTopY - 12) - TopY;
+  CardH = (BtnTopY - 14) - TopY;
   if (CardH < 90) {
     CardH = 90;
   }

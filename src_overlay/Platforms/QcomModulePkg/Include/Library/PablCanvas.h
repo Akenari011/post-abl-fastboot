@@ -84,6 +84,7 @@ typedef struct {
   INT32                         BorderThin;
   INT32                         BorderStrong;
   UINT32                        FontTitlePx;
+  UINT32                        FontSloganPx;
   UINT32                        FontTileTitlePx;
   UINT32                        FontBodyPx;
   UINT32                        FontSmallPx;

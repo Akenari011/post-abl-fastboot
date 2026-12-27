@@ -198,10 +198,23 @@ RenderVbOptionMenuCanvas (
                              PablStr (STR_VB_OPT_HINT), Ctx.FontBodyPx,
                              FALSE, Ctx.Theme.TextSecondary, 2, FALSE);
 
-  BtnH = (INT32)PablCanvasLineHeight (Ctx.FontBodyPx) + 16;
-  StackH = ((INT32)VERIFIED_BOOT_OPTION_NUM * BtnH) +
-           (((INT32)VERIFIED_BOOT_OPTION_NUM - 1) * BtnGap);
-  BtnTopY = BottomLimitY - StackH;
+  {
+    INT32 AvailH = BottomLimitY - TopY - 88;
+    BtnGap = 12;
+    BtnH = (INT32)(PablCanvasLineHeight (Ctx.FontBodyPx) * 2U) + 12;
+    StackH = ((INT32)VERIFIED_BOOT_OPTION_NUM * BtnH) +
+             (((INT32)VERIFIED_BOOT_OPTION_NUM - 1) * BtnGap);
+    if ((AvailH > 0) && (StackH > AvailH)) {
+      BtnH = (AvailH - (((INT32)VERIFIED_BOOT_OPTION_NUM - 1) * BtnGap)) /
+             (INT32)VERIFIED_BOOT_OPTION_NUM;
+      if (BtnH < 28) {
+        BtnH = 28;
+      }
+      StackH = ((INT32)VERIFIED_BOOT_OPTION_NUM * BtnH) +
+               (((INT32)VERIFIED_BOOT_OPTION_NUM - 1) * BtnGap);
+    }
+    BtnTopY = BottomLimitY - StackH;
+  }
 
   for (i = 0U; i < VERIFIED_BOOT_OPTION_NUM; i++) {
     INT32 By = BtnTopY + ((INT32)i * (BtnH + BtnGap));
@@ -342,8 +355,12 @@ RenderVbWarnScreenCanvas (
   }
 
   if ((NoticeText != NULL) && (NoticeText[0] != '\0')) {
-    INT32 BtnH = (INT32)PablCanvasLineHeight (Ctx.FontBodyPx) + 16;
-    INT32 BtnY = TopY + CardH - Pad - BtnH;
+    INT32 BtnH = (INT32)(PablCanvasLineHeight (Ctx.FontTileTitlePx) * 2U) + 18;
+    INT32 BtnY;
+    if (BtnH > (CardH / 4)) {
+      BtnH = CardH / 4;
+    }
+    BtnY = TopY + CardH - Pad - BtnH;
     if (BtnY > CurY) {
       PablCanvasDrawBreedButton (&Ctx, ContentX + Pad, BtnY,
                                  ContentW - (Pad * 2), BtnH,

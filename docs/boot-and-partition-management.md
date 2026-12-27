@@ -35,7 +35,7 @@ flowchart LR
 
 BDS 阶段移除多余启动项，直接引导 `LinuxLoader.efi`。图形化 Fastboot 界面基于 `PablCanvas.c` 自研 2D 离屏 Canvas 与 `GOP->Blt` 脏矩形局部提交实现，设计语言对齐 OTA Bridge WebUI 的 Breed 极简控制台风格（直角单双线边框、紧凑顶栏矢量徽章与底部 1/3 屏幕黑底串口终端区共存）：
 
-- 一级主菜单采用横竖屏自适应的等尺寸 Metro 大磁贴布局（选中磁贴不作缩放变形，以纯高亮底色 + 前景反色标识焦点，并在底部描述栏实时展示当前项说明；横屏设备按单行横向排布，竖屏设备切换为全宽纵向堆叠磁贴以充分利用屏幕面积），包含 5 个入口：`START`、`Reboot Options`、`RPMB Options`（`PcdPablNoAvbSupported == FALSE` 时隐藏）、`Device Info`、`PABL Settings`。
+- 一级主菜单采用横竖屏自适应的等尺寸 Metro 大磁贴布局（选中磁贴不作缩放变形，以纯高亮底色 + 前景反色标识焦点，并在加高后的底部详情行实时展示当前项说明；顶栏支持大号标题、矢量 Logo 与 Slogan 排版并在窄屏自动按分隔符换行；横屏设备按单行横向排布且磁贴高度占据顶栏到底部详情行之间空间的 85%，竖屏设备切换为紧凑半高全宽纵向堆叠磁贴），包含 5 个入口：`START`、`Reboot Options`、`RPMB Options`（`PcdPablNoAvbSupported == FALSE` 时隐藏）、`Device Info`、`PABL Settings`。
 - `Reboot Options` 二级磁贴菜单收纳 `PABL-FB`、`Bootloader`、`Recovery`、`FastbootD`、`Android`、`UEFI ESP`、`9008 (EDL)`、`Power Off` 与 `Back`；磁贴超出视口时随音量键即时平移（横屏左右滚动、竖屏上下滚动，无过渡动画）并在边缘绘制方向指示角标。
 - `Device Info` 二级页以 Breed 带边框键值表格呈现硬件规格、序列号、槽位、尾随启动、区域锁、Super 健康度与电池电压（横屏高分屏自动左右双栏分表，竖屏单栏全宽表）；同时一级主菜单保留紧凑状态摘要并在触发低电量、OTA 更新或深夜提示时即时展示告警条。
 - `PABL Settings` 二级磁贴菜单收纳 `Primary Boot OS`、`Language`、条件显示的 `AVB2 Passthrough` / `NO_AVB ORANGE` 开关，以及预留的 `User Agreement` 与 `Color Mode` 无动作占位桩磁贴。

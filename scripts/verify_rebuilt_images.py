@@ -589,6 +589,7 @@ def verify_universal_core(
         b"VBRwDevice failed with",
         "devinfo".encode("utf-16le"),
         b"devinfo-source\x00",
+        b"devinfo partition reports locked; overriding is_unlocked=TRUE from StockABL handoff",
         b"Battery Voltage - %u mV (Critical: %u mV, %a)\x00",
         b"LOW, use EDL or leave Stock Fastboot/PABL-FB mode immediately\x00",
         b"Battery Voltage - unavailable\x00",

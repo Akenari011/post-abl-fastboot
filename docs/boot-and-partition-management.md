@@ -111,7 +111,7 @@ UFS `misc` 分区按偏移物理隔离各类跨层状态（完整字节偏移表
 
 ## VerifiedBoot、设备信息与状态展示
 
-- `DeviceInfo` 只读约束：`DeviceInfoInit()` 通过 `QCOM_VERIFIEDBOOT_PROTOCOL` 读取状态，失败时只读回退解析 GPT `devinfo` 分区，严禁触发 `WRITE_CONFIG`；同时记录实际命中的数据源（`rpmb` / `devinfo-part` / `defaults` / `unknown`）。
+- `DeviceInfo` 只读约束：`DeviceInfoInit()` 通过 `QCOM_VERIFIEDBOOT_PROTOCOL` 读取状态，失败时只读回退解析 GPT `devinfo` 分区（若分区内 `is_unlocked == 0` 而原厂 ABL 交接参数 `IsStockAblUnlockedHandoff()` 已表明设备处于解锁态，则在内存中只读提升 `is_unlocked = TRUE`，兼容小米等将真实锁态仅存于 RPMB 的机型在 `AVB2` 透传下的状态展示），严禁触发 `WRITE_CONFIG`；同时记录实际命中的数据源（`rpmb` / `devinfo-part` / `defaults` / `unknown`）。
 - USB 描述符：`UsbDescriptors.c` 使用标准 Android Fastboot VID/PID `0x18D1:0xD00D`（`Google` / `Android` / `fastboot`）。
 - OEM 扩展信息：联想机型的 `oemowninfo` 字段、`DeviceInfo` 3352 字节扩展与 `OemRegionInfo` 布局详见 [联想设备适配速查](adaptation/lenovo.md)。
 - 屏幕状态行：中部信息区（定义于 `FastbootMenu.c`）集中展示 `Trailing Boot`（尾随内核存在性与 OEM 公钥匹配状态）、`RPMB/oemowninfo Region`（地区一致性）、`Super Partition`、`Battery Voltage`（由 `gChargerExProtocolGuid` 每 30 秒刷新，读取失败时告警并放行刷入以免阻断恢复）以及深夜动态提示行。

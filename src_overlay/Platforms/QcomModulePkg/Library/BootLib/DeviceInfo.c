@@ -432,6 +432,11 @@ EFI_STATUS DeviceInfoInit (VOID)
       gBS->SetMem (&DevInfo, sizeof (DevInfo), 0);
       Status = ReadDevInfoFromPartition (&DevInfo);
       if (!EFI_ERROR (Status)) {
+        if (!DevInfo.is_unlocked && IsStockAblUnlockedHandoff ()) {
+          DEBUG ((EFI_D_WARN,
+                  "devinfo partition reports locked; overriding is_unlocked=TRUE from StockABL handoff\n"));
+          DevInfo.is_unlocked = TRUE;
+        }
         DevInfoSource = DEVICE_INFO_SOURCE_DEVINFO_PART;
       } else {
         DEBUG ((EFI_D_ERROR,

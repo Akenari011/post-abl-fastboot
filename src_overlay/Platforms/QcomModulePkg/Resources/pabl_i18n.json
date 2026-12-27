@@ -706,8 +706,8 @@
     "zh": "此选择不会永久锁定设备，可随时选择「立即重新阅读条款」或重启后再决定。\n\n"
   },
   "STR_GUI_HDR_TAGLINE": {
-    "en": "Post-ABL Fastboot (PABL-FB) for %a",
-    "zh": "Post-ABL Fastboot (PABL-FB) for %a"
+    "en": "Post-ABL Fastboot (PABL-FB) for %a by PABL-FB Contributors  |  Vol +/-: Browse, Power: Select",
+    "zh": "Post-ABL Fastboot (PABL-FB) for %a by PABL-FB Contributors  |  音量键切换，电源键选择"
   },
   "STR_GUI_BC_MAIN": {
     "en": "Main Menu",

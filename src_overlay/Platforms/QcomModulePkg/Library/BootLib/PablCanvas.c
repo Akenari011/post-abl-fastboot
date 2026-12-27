@@ -1385,7 +1385,7 @@ PablCanvasDrawBreedHeaderForLang (
   CONST CHAR8                  *TitleStr;
   CONST CHAR8                  *TagStr;
   CONST CHAR8                  *BannerModel;
-  CHAR8                         TagBuf[160];
+  CHAR8                         TagBuf[256];
   CONST CHAR8                  *TagSplitSep = NULL;
   BOOLEAN                       SplitTagAtSep = FALSE;
   CHAR8                         RtcBadge[48];

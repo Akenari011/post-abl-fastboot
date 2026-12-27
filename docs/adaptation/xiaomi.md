@@ -2,7 +2,7 @@
 
 [返回 README](../../README.md) | [平台适配与底层补丁](../platform-adaptation.md) | [新设备适配完整指南](new-device-guide.md)
 
-本文档汇总高通平台小米设备的 PABL-FB 适配要点，以及已建档机型 Xiaomi 15 Pro（`sm8750/xiaomi-haotian`）、Xiaomi 15（`sm8750/xiaomi-dada`）、Redmi K90 Ultra（`sm8750/xiaomi-warsaw`）与 Xiaomi 12S（`sm8475/xiaomi-mayfly`）的硬件规格、内存窗口、Post-ABL DXE 兼容性补丁细节、OTA 映射与验证清单。
+本文档汇总高通平台小米设备的 PABL-FB 适配要点，以及已建档机型 Xiaomi 15 Pro（`sm8750/xiaomi-haotian`）、Xiaomi 15（`sm8750/xiaomi-dada`）、Redmi K90 Ultra（`sm8750/xiaomi-warsaw`）、Redmi K90（`sm8750/xiaomi-annibale`）、Redmi Turbo 4 Pro（`sm8735/xiaomi-onyx`）与 Xiaomi 12S（`sm8475/xiaomi-mayfly`）的硬件规格、内存窗口、Post-ABL DXE 兼容性补丁细节、OTA 映射与验证清单。
 
 ## 已建档机型
 
@@ -10,6 +10,7 @@
 - `sm8750/xiaomi-dada`（Xiaomi 15 / `dada` / 内部代号 `O3`，SM8750 / `PakalaPkg`）：锁定 HyperOS 4 `OS4.0.5.0.XOCCNXM`（Android 17）单一原厂固件基线提取构建，已在 `OS4.0.5.0.XOCCNXM`（`24129PN74C`）真机上完成全流程实测验证。运行 `NO_AVB` 需将 `OS4.0.5.0.XOCCNXM` 自带 `abl_a`（`2026-11-01` 补丁，已硬编码返回 `AVB2`）更换为官方签名 `2026-01-30` 版 `abl.img`（`2026-01-01` 补丁，`ARB=0`；`xbl_a` 非签名区 0 差异无需刷写）。实测已通过 `fastboot boot` 与冷启动进入 PABL-FB 菜单、USB Fastboot、`EXFG` 电量读取、`noavb-orange` 保数据切换、回锁 `RPMB locked` + `noavb-green` 冷启动（`fastboot oem verify-oem-rot` 返回 `PASS`、`/proc/bootconfig` 整链 VBH 与原厂完全一致）以及 `pabl_ota_bridge` 零空洞更名布局基线导入。具备 `1200x2670` LTPO CMD 模式屏幕适配（`Panel_O3_*` 与 `sprconfig_o3_*`）、开源 `AndromedaPkg/Driver/FontDxe/FontDxe.inf` 与 36 字节开源 `ACPI/DSDT.aml` 头部桩、`HWFence Shmem` 内存隔离、针对 `OS4.0.5.0.XOCCNXM` 驱动重新定位的 8 个 Post-ABL DXE 补丁、`OemPlatformLibXiaomi`、零配置 `android_ota` 更名分区映射与 BootImg v4 输出。
 - `sm8750/xiaomi-warsaw`（Redmi K90 Ultra / `warsaw` / 型号 `M332BF`，SM8750 / `PakalaPkg`）：锁定 HyperOS `OS4.0.8.0.XHPCNXM`（Android 17）单一原厂固件基线提取构建与静态校验，并附设备所有者提供的 PABL-FB 与 Android OTA Bridge 实机运行照片（照片对应构建版本见下文）。运行环境必须使用 3.0.302.0 版本的 ABL 和 XBL。按 `haotian` 的 NO_AVB 适配流程完成：`supports_no_avb` 保持启用、`has_xiaomi_miproduct_noavb_patch=true`、保留 8 个 warsaw Post-ABL DXE 补丁、不加载 `GlinkDxe` 与 `QRKSDxe`、不跳过 `TzDxeLA`/TA 加载；配合 NO_AVB 零空洞更名分区表使用（`xbmeta_a` / `qvmfw_a` / `qvmfw_b`）。具备 `1280x2772` LTPO CMD 模式屏幕适配（原厂 `Panel_P12X_42_02_0a_dsc_cmd.xml`，原厂 `uefi.elf` 同时保留 `Panel_P11_*` 与 `Panel_P12X_*`）、开源 `AndromedaPkg/Driver/FontDxe/FontDxe.inf` 与 36 字节开源 `ACPI/DSDT.aml` 头部桩、`OemPlatformLibXiaomi`、零配置 `android_ota` 更名分区映射与 BootImg v4 输出。`dtbo` 中 `qcom,dsi-default-panel` 指向通用 `nt37801_wqhd_plus_vid`，而 `xiaomi,panel-id='P12X B'`、`Panel_P12X` XML 与触摸 1280x2772 均指向 P12X，当前按 P12X 适配；实机运行照片已确认该适配下菜单显示正常，`dtbo` 默认面板指针与最终点亮面板仍建议结合日志复核。
 - `sm8750/xiaomi-annibale`（Redmi K90 / `annibale` / 内部代号 `P11` / 型号 `2510DRK44C`，SM8750 / `PakalaPkg`）：锁定 HyperOS `OS4.0.7.0.XPKCNXM`（Android 17）单一原厂固件基线（设备所有者 A 槽只读提取）构建，已由设备所有者刷入实机验证：PABL-FB 菜单正常启动，配合零空洞更名分区表（`xbmeta_a` / `qvmfw_a` / `qvmfw_b`）与尾随内核成功引导 Android 并正常使用。具备 `1156x2510` CMD 模式屏幕适配（原厂 `Panel_P11_42_0d_0a_dsc_cmd.xml`）、开源 `AndromedaPkg/Driver/FontDxe/FontDxe.inf` 与 36 字节开源 `ACPI/DSDT.aml` 头部桩、`HWFence Shmem` 内存隔离（`xbl_config` 内存映射与 `warsaw`/`dada` 一致）、8 个 Post-ABL DXE 补丁（含 `EXFG` 只读 I2C 外置电量计支持）、`OemPlatformLibXiaomi`、零配置 `android_ota` 更名分区映射与 BootImg v4 输出。
+- `sm8735/xiaomi-onyx`（Redmi Turbo 4 Pro / `onyx` / 型号 `25053RT47C`，SM8735 / `PakalaPkg`（`silicon: Sm8750`））：锁定 HyperOS `OS4.0.4.0.XOLCNXM`（Android 17）单一原厂固件基线提取构建，并已在真机完成实测验证：配合零空洞更名分区表（`xbmeta_a` / `qvmfw_a` / `qvmfw_b`）与取自 `OS3.0.11.0.WOLCNXM`（bootloader `3.0.306.0`）的旧版 `abl`（仅需 `abl`，无需 `xbl`）启动 PABL-FB；`OS4.0.4.0` 官方系统与基于其底层的 `OS4.0.100.2` 移植包均可引导进入 Android（清数据后默认 GREEN 模式与 `noavb-orange` 模式均正常），全量 OTA（A→B）与尾随内核刷写实测通过。具备 `1280x2772` AMOLED DSC VID 模式屏幕适配（原厂 `Panel_O10U_42_02_0a` / `Panel_O10U_42_02_0b`）、开源 `AndromedaPkg/Driver/FontDxe/FontDxe.inf` 与 36 字节开源 `ACPI/DSDT.aml` 头部桩、8 个针对 `OS4.0.4.0.XOLCNXM` 驱动重新定位的 Post-ABL DXE 补丁（含只读 `EXFG` 电量计与 `PmicDxe` 跳板）、`OemPlatformLibXiaomi`、Tuna SoC DTB 校验与 BootImg v4 输出。详见下文专项说明。
 - `sm8475/xiaomi-mayfly`（Xiaomi 12S / `mayfly` / 内部代号 `L3S`，SM8475 / Cape / `WaipioPkg`）：锁定 `FACTORY-MAYFLY-22.06.22_12.0` 单一工厂固件基线提取构建并在 HyperOS `OS3.0.3.0.VLTCNXM` 真机上完成全功能实测验证（PABL-FB 菜单引导、Super 健康检查、PM8350B QBG 实时电池电压显示、非 NO_AVB RPMB 隐藏与拦截、以及 AVB2 透传尾随引导进入 Android 均已确认正常工作）。本机是项目首台非 NO_AVB 机型的参考实现（`PcdPablNoAvbSupported = FALSE`，通过补丁跳过 Post-ABL 下的 TZ/TA 加载并彻底关掉 RPMB 读写与信息展示），且无 `DATAEXT`、`init_boot`、`pvmfw`、`system_dlkm` 分区，用于引导无 AVB 签名的宽容内核及 DSU 测试。具备 `1080x2400` AMOLED CMD 模式屏幕适配、开源 `AndromedaPkg/Driver/FontDxe/FontDxe.inf` 与 36 字节开源 `ACPI/DSDT.aml` 头部桩、可配置 `PcdPablSuperRequiredPartitions` 健康检查、无 `EXFG` / 免 `ProjectInfoDxe` 的原生只读 SPMI QBG 电量采样、8 个 Post-ABL DXE 二进制补丁与 BootImg v4 输出。
 
 ## 硬件与固件基线对比
@@ -101,6 +102,18 @@ HyperOS 4（如 `haotian` `OS4.0.5.0.XOBCN` 与 `dada` `OS4.0.5.0.XOCCNXM`）一
 - `EXFG.efi`（`@0x01828 -> 0b000014`）：二进制与 `warsaw` 不同，但经 `ExFg_Init` 中 `cp_i2c_init` 调用分支独立定位确认偏移相同，跳过电荷泵 I2C 写初始化，保留只读 I2C 遥测。
 - `PmicDxe.efi`（`@0x15DB8 -> 00008052c0035fd6`、`@0x1F9A4 -> 00008052c0035fd6`、`@0x1735C` 176 字节 AArch64 跳板）：三点偏移与 `warsaw` 相同（`pm_post_pmic_initialization` 特征常量、SPMI 长写包装、`pm_chg_get_vbatt` 入口均独立验证）；跳板绑定当前版本 `gBS`（`0x3CC18`）、`gEfiExFgProtocolGuid`（`0x35268`）与 `.data` 缓存槽位（`0x40FE8`），与 `warsaw` 跳板仅差 1 字节。
 - `QcomChargerDxeLA.efi`（`@0x0DE98 -> e0031faa`、`@0x0DEA0 -> 22038052`）：经 `BATT_THERM` 字符串唯一引用重新定位，相对 `warsaw`（`0x0E218`/`0x0E220`）前移 `0x380`；跳过 `BATT_THERM` ADC 查询并固定返回 `25` °C。
+- 全部 8 个驱动补丁区间已核实无 `.reloc` 重定位冲突。
+
+### Redmi Turbo 4 Pro（`onyx` / `OS4.0.4.0.XOLCNXM`）补丁偏移
+
+- `ClockDxe.efi`（`@0x04200 -> 13000014`）：跳过 `Clock_DriverInit` 末尾的二次时钟重初始化循环（`onyx` 的 `ClockDxe` 与 `dada` 为不同构建，偏移不沿用 `0x040E4`）。
+- `SPMIDxe.efi`（`@0x0157C -> 00008052c0035fd6`、`@0x02DC0 -> 00008052c0035fd6`）：拦截 SPMI 写路径并跳过 Post-ABL 二次初始化。
+- `QcomWDogDxe.efi`（`@0x02450 -> 00008052c0035fd6`）：跳过二次看门狗初始化。
+- `UFSDxe.efi`（`@0x0AFA8 -> 210080d2fe050094`、`@0x12050 -> e00313aa0100805254fcff9703000014`、`@0x1BCCC -> 00008052c0035fd6`）：保留原厂 ABL 初始化好的 UFS 控制器状态并跳过二次 IOMMU / UFS 初始化。
+- `UsbConfigDxe.efi`（`@0x03FE4 -> 6e000014`、`@0x04BF8 -> 09000014`）：跳过二次 USB IOMMU 绑定并在 `ExitBootServices` 时保留 USB0 控制器状态。
+- `EXFG.efi`（`@0x01828 -> 0b000014`）：在 `ExFg_Init` 中跳过电荷泵 I2C 写初始化序列，只保留只读 I2C 遥测查询。
+- `PmicDxe.efi`（`@0x16B34 -> 00008052c0035fd6`、`@0x207DC -> 00008052c0035fd6`、`@0x18110` 176 字节 AArch64 跳板）：跳过二次 PMIC 初始化并对 SPMI 长写包装函数实施写保护；跳板将 `pm_chg_get_vbatt` 重定向到只读 `EXFG` 协议的 `EFI_GetOneVbat`，绑定 `gBS`（`0x3C740`）、`gEfiExFgProtocolGuid`（`0x36268`）与 `.data` 缓存槽位（`0x40FF8`）。
+- `QcomChargerDxeLA.efi`（`@0x0DD00 -> e0031faa`、`@0x0DD08 -> 22038052`）：跳过 `BATT_THERM` ADC 查询并固定返回 `25` °C。
 - 全部 8 个驱动补丁区间已核实无 `.reloc` 重定位冲突。
 
 `warsaw` 的原厂 `uefi.elf` 无 `FontDxe`，统一使用仓库内置开源实现 `AndromedaPkg/Driver/FontDxe/FontDxe.inf` 与 36 字节开源 `ACPI/DSDT.aml` 头部桩；原厂 `dtbo` 的 `qcom,dsi-default-panel` 指向通用 `nt37801_wqhd_plus_vid`，但 `xiaomi,panel-id='P12X B'`、原厂 `Panel_P12X_42_02_0a_dsc_cmd.xml` 与触摸坐标 `1280x2772` 均指向 P12X，当前按 P12X 适配；实机运行照片已确认该适配下菜单显示正常，`dtbo` 默认面板指针与最终点亮面板仍建议结合日志复核。
@@ -197,6 +210,119 @@ python scripts\verify_rebuilt_images.py --device-spec sm8750/xiaomi-haotian
 python scripts\verify_rebuilt_images.py --device-spec sm8750/xiaomi-dada
 python scripts\verify_rebuilt_images.py --device-spec sm8750/xiaomi-warsaw
 python scripts\verify_rebuilt_images.py --device-spec sm8475/xiaomi-mayfly
+```
+
+## Redmi Turbo 4 Pro（`sm8735/xiaomi-onyx`）专项说明
+
+`sm8735/xiaomi-onyx` 基于 Qualcomm SM8735（`PakalaPkg`，`silicon: Sm8750`）与 HyperOS 4 `OS4.0.4.0.XOLCNXM` 适配，复用 `haotian` / `dada` 的 NO_AVB 流程（`supports_no_avb: true`、`has_xiaomi_miproduct_noavb_patch: true`），不加载 `GlinkDxe`，`TzDxeLA.efi` 保持原厂未修改，配合 `noavb-rename` 零空洞更名分区表（`xbmeta_a` / `qvmfw_a` / `qvmfw_b`）与尾随内核使用。NO_AVB 所需的旧版 `abl` 取自 HyperOS 3 `OS3.0.11.0.WOLCNXM`（Android 16，bootloader `3.0.306.0`），仅需刷入 `abl`，无需 `xbl`。
+
+### 硬件与固件基线
+
+| 项目 | 参数 |
+| --- | --- |
+| 机型 / 代号 / 型号 | Redmi Turbo 4 Pro / `onyx` / `25053RT47C` |
+| SoC / 平台包 | SM8735 / `PakalaPkg`（`silicon: Sm8750`） |
+| 固件基线 | `OS4.0.4.0.XOLCNXM`（Android 17；`uefi.elf`、`vendor_boot.img`、Tuna SoC DTB） |
+| 显示 | `1280x2772` AMOLED DSC VID 模式（原厂 `Panel_O10U_42_02_0a_amoled_dsc_vid.xml` / `Panel_O10U_36_02_0b_amoled_dsc_vid.xml`），控制台 `160` 列 x `145` 行，SMBIOS `Xiaomi` / `Redmi Turbo 4 Pro` / `onyx` |
+| UEFI 加载窗口 / 输出镜像 | `0xFF300000`（`0x00400000`）；`uefi_onyx_nosb_v4.img`（BootImg v4，pagesize 4096，os_version 15.0.0，2026-10-01） |
+| OEM 配置 | `OemPlatformLibXiaomi.inf`，`has_xiaomi_miproduct_noavb_patch: true`，`fastboot_hotkey: vol_up_down`（`SCAN_ESC`），`supports_no_avb: true` |
+| 字体与未加载驱动 | 开源 `AndromedaPkg/Driver/FontDxe/FontDxe.inf` 与 36 字节开源 `ACPI/DSDT.aml` 桩；不加载 `GlinkDxe`（GUID `7942a7eb-b7d5-4e2e-b908-831e4de55b58`） |
+
+原厂固件基线哈希：
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `uefi.elf` | `9421d88d633a50353e88537cc4f5404d5b96b01ba1867b90a8c5e44f4bb07498` |
+| `vendor_boot.img` | `f95107c4b01912bd3921ec4224ee4fca90c7fd3d042bc7b31e046917557d154a` |
+| Android DTB（`Qualcomm Technologies, Inc. Tuna SoC`） | `1fa1615fe6cfa40c99473cad9ff562a5a6eea7b30836e48a4cb75a1494e0bd35` |
+
+新增声明与覆盖层文件：
+
+- `config/devices/sm8735/xiaomi-onyx.json`：设备声明档案。
+- `src_overlay/Platforms/PakalaPkg/Device/xiaomi-onyx/`：`DXE.dsc.inc`（65 个组件）、`DXE.inc`（65 条 INF + 72 个去重 RawFiles，连同 `uefiplat.cfg` 共 73 项）、`APRIORI.inc`（89 行）、`Defines.dsc.inc`、`PcdsFixedAtBuild.dsc.inc`（GIC `0x17100000` / `0x17180000`、ITS `0x17140000`、SM8735、`1280x2772`、`PcdABLProduct = onyx`、`PcdBootHwWdogGuard = TRUE`、`PcdPablNoAvbSupported = TRUE` 等）、`Library/PlatformMemoryMapLib/`、`Library/PlatformConfigurationMapLib/` 以及 36 字节 `ACPI/DSDT.aml` 桩与 72 字节 `DeviceTreeBlob/Linux/linux-onyx.dtb` 桩。
+
+8 个 Post-ABL DXE 补丁偏移见上文 onyx 补丁偏移小节；补丁偏移、字节与打补丁后 SHA-256 均锁定在 `config/devices/sm8735/xiaomi-onyx.json` 的 `verify.dxe_binary_patches` 与 `firmware_extract.patched_dxe_sha256` 中，提取阶段由 `scripts/extract_dxe.py` 严格校验（含 `.reloc` 重定位碰撞检查）。
+
+### 内存映射校验（`PlatformMemoryMapLib`）
+
+`verify_rebuilt_images.py` 按 `verify.memory_map_checks` 校验以下 9 个区域：
+
+| 区域 | 起始地址 / 大小 |
+| --- | --- |
+| Global SYNC | `0x82600000` / `0x00100000` |
+| Qcom Ramoops | `0xA3500000` / `0x00400000` |
+| FD Reserved I | `0xA7000000` / `0x00400000` |
+| UEFI Stack | `0xA760D000` / `0x00040000` |
+| Display Demura | `0xB81C0000` / `0x02C80000` |
+| DXE Heap | `0xBAE40000` / `0x1D1C0000` |
+| Kernel Log | `0xF3000000` / `0x00200000` |
+| Display Reserved | `0xFC800000` / `0x02B00000` |
+| UEFI FD | `0xFF300000` / `0x00400000` |
+
+`PlatformConfigurationMapLib` 配置 `DloadCookieAddr = 0x01FD9000`。
+
+### NO_AVB 静态 VBH 兜底（`no_avb_vbh`）
+
+首次安装且 `misc + 0x3000` 尚无 `PVH2` 记录时，使用由 `OS4.0.4.0.XOLCNXM` 原厂链计算的静态基线：
+
+- `vbmeta_chain_size`: `18432`（`vbmeta` 10176 + `boot` 2368 + `recovery` 2240 + `vbmeta_system` 3648）
+- `os_version`: `245760`（15.0.0），`security_patch`: `2474`（2026-10）
+- `digest_sha256`: `c20cd664c5ac8c7724b476ffe692c5afc8393fc15cfc77f85c4ebc630bc420db`
+
+手动更换固件版本后需通过 `pabld capture-vbh` 将新原厂链写入 `PVH2` 记录，或重新生成该静态兜底。
+
+### GPT 与旧版引导组件
+
+旧版 `abl`（取自 `OS3.0.11.0.WOLCNXM`，用于让原厂 ABL 进入 NO_AVB 分支；仅需刷入 `abl`，无需刷 `xbl`）：
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `abl.elf` | `f73791ec0d8c1c1207e7cb4284ed3f8cb20744b4f95d066efd6c72b4d652a18d` |
+
+槽位 `a` 的零空洞更名 GPT（由 `OS4.0.4.0.XOLCNXM` 的 `gpt_main4.bin` 生成）：
+
+```bash
+python3 scripts/gpt_tool.py patch <OS4.0.4.0.XOLCNXM>/images/gpt_main4.bin \
+  --mode noavb-rename --slot a --fastboot-both --out-dir out/gpt_onyx
+```
+
+- `out/gpt_onyx/Fastboot_GPT_both4_A.bin`：45056 字节，`sha256 = 5cfcf5842d300d6efdb2010da22c3da59aab1f641d600d6de0f598329796ecc0`，用于原厂 Fastboot `fastboot flash partition:4` 或 EDL 写入 LUN4 PrimaryGPT；`gpt_tool.py verify` 校验通过。
+- 更名内容：`vbmeta_a -> xbmeta_a`（设回非活动 TypeGUID）、`pvmfw_a -> qvmfw_a`、`pvmfw_b -> qvmfw_b`；`vbmeta_b` 保持原名与分区表项不变（跨槽 NO_AVB 时 `ShouldStripFirstStageAvb()` 已覆盖仅 `vbmeta_a` 缺失的情形）。
+- `out/gpt_onyx/NoAvb_GPT_main4_A.bin` 为中间产物，不能脱离配套 `gpt_backup4` 与 `patch4_disk.xml` 直接单独刷入。
+
+尾随内核校验（以 `OS4.0.4.0.XOLCNXM` 的 `boot.img` 为例）：BootImg v4，kernel 36,801,024 字节，无 ramdisk，尾部紧凑 AVB0 VBMeta（2368 字节）与 `AVBf` footer；`ValidateAndPlanTrailingBootImage()` 判定为可无损紧凑存储（`orig 0x231e000 + vbmeta 0x940 + footer 64 = 36,825,472` 字节），写入尾随区起始 `0x800000`，并保留紧凑 AVB 元数据供 NO_AVB KeyMint 读取公钥与 VBH。
+
+### 刷入与启动流程要点
+
+1. 确认当前活动槽位为槽位 A：原厂 Fastboot 下 `fastboot getvar current-slot` 应为 `a`；若为 `b`，不要在原厂 Fastboot 下直接 `fastboot --set-active=a` 切槽（小米平台直接切槽容易黑砖），请通过系统 OTA 或完整线刷官方固件把设备刷成 A 槽（官方线刷脚本末尾自带 `set_active a`）。本机型的 GPT 更名与旧版 `abl` 流程均按槽位 `a` 适配（如使用槽位 `b` 需以 `--slot b` 重新生成 GPT 并相应刷入）。
+2. 刷入旧版 `abl`（`OS3.0.11.0.WOLCNXM` 的 `abl.elf`）与修补后的分区表 `Fastboot_GPT_both4_A.bin`（原厂 Fastboot 的 `fastboot flash abl` / `fastboot flash partition:4`，或 EDL 写入对应分区），无需刷 `xbl`。
+3. 刷入 PABL-FB：将 `uefi_onyx_nosb_v4.img` 写入 `boot_a`（`fastboot flash boot <uefi_onyx_nosb_v4.img>` 或 EDL）。
+4. 刷入尾随内核：重启进入 PABL-FB 菜单并接受首次许可协议，在 PABL-FB 的 fastboot 下执行 `fastboot flash boot <boot.img>`（等价 `kernel_boot`，自动解析活动槽位）。更新 PABL-FB 前段使用 `fastboot flash pabl_fb <uefi_onyx_nosb_v4.img>`，不会触碰尾随内核。
+5. 切换默认启动目标：`fastboot oem set-primary-boot <android|esp|pabl>`，或菜单 `Toggle Primary Boot OS`（循环顺序 `Post-ABL Fastboot -> UEFI ESP -> Android (Trailing Boot)`）。立即引导 Android 使用 `fastboot oem boot-android`。
+6. 默认 NO_AVB 模式下，PABL-FB 向 KeyMint 传入 `GREEN / Locked` 与原厂 VBH 链上下文，并向 bootconfig 写入 `verifiedbootstate=green`、`vbmeta.device_state=locked` 等属性；硬件实际解锁状态不变。若原 `/data` 是在解锁态（ORANGE）下初始化的，默认模式会在解密阶段失败并重启进入 recovery；此时可开启 `fastboot oem noavb-orange 1`（需解锁且 DeviceInfo 有效，并在设备端确认）以 ORANGE 上下文引导，实测可免清数据直接进系统；也可以 `fastboot -w` 清除 `metadata` / `userdata` 后重新 `fastboot oem boot-android`。当活动槽顶层 vbmeta（`xbmeta_a`）带 `VERIFICATION_DISABLED` 标志时，bootconfig 按 AOSP libavb 规范仅写入 `verifiedbootstate` 与 `keymaster`，不写入 `vbmeta.*` / `veritymode*`。
+7. 默认目标为 Android 时重新进入 PABL-FB：开机过程中同时按住音量加 + 音量减。已安装 `pabl_ota_bridge` 时也可在 Android 内执行 `adb reboot pabl`。
+
+### 验证记录
+
+- 提取：`Extracted 64 stock DXEs (8 patched strictly by config) + 73 RawFiles + verified DTB`。
+- 构建与静态校验：WSL2（Ubuntu 26.04，LLVM 14.0.6，Python 3.11.18，`build.sh --device sm8735/xiaomi-onyx`）干净构建成功；`verify_rebuilt_images.py --device-spec sm8735/xiaomi-onyx` 输出 `ALL VERIFICATION CHECKS PASSED.`（含 EXFG / FontDxe / PmicDxe / QcomChargerDxeLA 必需项、Panel RawFiles、8 个补丁后哈希、9 个内存映射区域与 SMBIOS 断言）；`init_boot` 的 `/init` 中已核对存在 `InjectMiProductMountEntries` 与 `0x0004D401` 指令对。本 PR 分支 rebase 至最新 `main` 后重新干净构建（`v3.1.0 #249`，镜像内嵌提交号 `70d47a8`，版本码与分支提交计数一致）产物为 `uefi_onyx_nosb_v4.img`（2,686,976 字节，sha256 `9bd070592da09f8ddd8562f9dc739f3aebc7bd72a1ecfceff55165781c6a6809`），`verify_rebuilt_images.py` 校验通过；此前 `v3.1.0 #244` 构建（2,686,976 字节，sha256 `e3b9959f54b6d053ba5bf71562dced4b6233446f22fe6e8bd772a01880db2c76`，仅版本号不同）已真机复测菜单、尾随引导与系统启动通过，其余实机记录基于 `v3.0.0 #236` 构建。构建输出的镜像 BootImg v4 头 cmdline 含 `pabl_fb.device=sm8735/xiaomi-onyx` 与别名列表。
+- 真机（首次安装与数据解密）：按安装步骤先切到槽位 A，刷入修补后的分区表与旧版 `abl`，再刷入 PABL-FB 后成功启动菜单；尾随内核刷入成功并引导进入内核；默认 GREEN 模式下解锁态加密的 `/data` 解密失败落回 recovery；改用 `noavb-orange` 后无需清除数据，`vold` 正常解密并挂载 `/data`、`boot_completed` 约 20s 完成。`pabl_ota_bridge` 模块真机运行正常：更名分区别名（`xbmeta_a` / `qvmfw_a` / `qvmfw_b`）建立、`update_engine` 瞬态 hook 成功、VBH 记录 `live_match=YES`、`boot_a` / `init_boot_a` RO shadow 就绪；`stock/slot_a/abl` 与 `xbl` 基线缺失，增量 OTA 待补基线。
+- 真机（默认 GREEN 清数据首次启动）：清除 `metadata` / `userdata` 后默认模式首次开机成功，`/proc/bootconfig` 为 `verifiedbootstate=green`、`keymaster=1`（无 `vbmeta.*` / `veritymode` 行），`/data` 正常解密挂载，KeyMint / 锁屏正常，多次重启稳定；重刷后的新系统中 `pabl_ota_bridge` 模块运行正常（`alias-map(3)`、`UpdateEngine Hook ACTIVE`、`Full OTA Ready: READY`），`Incr OTA Ready` 待导入原厂 `abl` / `xbl` 基线。
+- 真机（系统兼容与全量 OTA）：`OS4.0.4.0` 官方系统与基于其底层的 `OS4.0.100.2` 移植包均可正常启动，日常使用（含 Google 服务与 Play Integrity 检查）正常；经系统更新执行全量 OTA（A→B），`pabl_ota_bridge` 接管 `update_engine` 并完成迁移，重启后活动槽切换到 B 且正常进入系统，用户数据与 Root 保留。竖屏下 v3.1 磁贴页沿用既有横向滑动条布局。
+- 待补测：增量 OTA、B→A 反向 OTA 等其余 OTA 变体。
+
+### 构建与校验
+
+```powershell
+python scripts\extract_dxe.py --device sm8735/xiaomi-onyx --firmware <path_to_onyx_images_OS4.0.4.0.XOLCNXM> --skip-if-cached
+```
+
+```bash
+bash scripts/build.sh --device sm8735/xiaomi-onyx
+```
+
+```powershell
+python scripts\verify_rebuilt_images.py --device-spec sm8735/xiaomi-onyx
 ```
 
 ## Xiaomi 12S（`sm8475/xiaomi-mayfly` / `L3S`）专项说明

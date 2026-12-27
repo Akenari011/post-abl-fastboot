@@ -30,7 +30,7 @@
 - 三引导目标，可在 PABL-FB, UEFI ESP, Android 三个引导目标之间切换
 > [!TIP]
 > 还支持按住音量减（小米机型为同时按住音量加和音量减）强制进入 PABL-FB，或通过菜单项、命令行进入指定目标，参阅 [重启矩阵](docs/reboot-matrix.md) 了解完整信息。
-- 直观菜单状态展示：设备信息、引导状态、厂商扩展功能，例如板号和系统版本、电池电压，还支持中/英双语界面
+- 图形化双色磁贴菜单与状态看板：采用对齐 WebUI 的 Breed 极简控制台风格与 Metro 大磁贴导航，支持基于 RTC 锚点的日夜双色主题（无锚点或夜间默认纯黑底匹配开机第一屏，07:00 至 17:59 自动切换浅色）、抗锯齿中/英双语界面，以及独立的设备信息表格看板（含引导状态、板号与系统版本、电池电压与深夜提示）
   ![中文模式的 PABL-FB](docs/assets/pabl_menu_zh_cn.png)
 - 增强体验的 USB Fastboot：
   - 低电压禁止刷机并提供醒目警告
@@ -130,8 +130,8 @@ fastboot flash kernel_boot path/to/your/kernel/image.img # PABL-FB 名称，自�
 
 刷入内核后，你已经可以通过 Reboot 菜单重启到 Android 测试了。但是当前设置下，你每次重启设备时启动到的的默认操作系统还是开箱调试配置 PABL-FB。因此请从下方方法中选择一个，将首选启动系统切换为 Android。（当然，如果你需要引导 ESP，也可以测试 ESP 选项）
 
-- 使用电脑：执行命令 `fastboot set-primary-boot android`
-- 使用 PABL-FB：用音量键切换选项到 `Toggle Primary Boot OS` 选项后按电源键，直到屏幕上的 `Primary Boot OS` 显示为 `Android (Trailing Boot)`
+- 使用电脑：执行命令 `fastboot oem set-primary-boot android`
+- 使用 PABL-FB：在主界面选择 `PABL Settings`（`PABL 设置`）进入设置页，选中首项 `Primary Boot OS`（`默认启动系统`）并按电源键切换，直到磁贴状态显示为 `Android (Trailing Boot)`
 
 ![引导操作系统为 Android 的 PABL-FB 界面](docs/assets/primary_boot_os_android.png)
 

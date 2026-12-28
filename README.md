@@ -17,6 +17,7 @@
 | --- | --- | --- | --- |
 | `sm8750/lenovo-tb522` | Lenovo Legion Tab Y900 13"（TB522FU / mojito） | SM8750 | ✅ |
 | `sm8750/xiaomi-haotian` | Xiaomi 15 Pro（haotian / O2） | SM8750 | ✅ |
+| `sm8750/xiaomi-xuanyuan` | Xiaomi 15 Ultra（xuanyuan / O1，25010PN30C / 25019PNF3C） | SM8750 | ✅ |
 | `sm8750/xiaomi-dada` | Xiaomi 15（dada / O3） | SM8750 | ✅ |
 | `sm8750/xiaomi-warsaw` | Redmi K90 Ultra（warsaw / M332BF） | SM8750 | ✅ |
 | `sm8750/xiaomi-annibale` | Redmi K90（annibale / P11） | SM8750 | ✅ |

@@ -6,8 +6,25 @@
 
 ## 已建档与参考机型
 
-- `sm8750/lenovo-tb522`（Lenovo Legion Tab Y900 13" / `TB522FU` / `mojito`，SM8750 / `PakalaPkg`）：锁定 `ZUXOS_2.0.12.015_ST_260523`（`TB522FU_CN_OPEN_USER_Q00012.0_A16_ZUXOS_2.0.12.015_ST_260523`）单一原厂固件基线提取构建，已实机验证。具备 `oemowninfo`、RPMB `OemRegion`、`BoardIdDxe`、`BL_UNLOCK_SN1/2`、无基带 Wi-Fi-only 占位、开源 `AndromedaPkg/Driver/FontDxe/FontDxe.inf` 与 36 字节开源 `ACPI/DSDT.aml` 头部桩、7 个 Post-ABL 兼容性 DXE 补丁以及 NO_AVB LUN4 零空洞更名分区布局（`xbmeta_a` / `qvmfw_a` / `qvmfw_b`）。
-- `TB710FU`（SM8650，分支参考）：存在 RPMB `OemRegion`、`BoardIdDxe` 与 `BL_UNLOCK_SN1/2`，但该机型分区表中不存在 `oemowninfo` 分区。
+- `sm8750/lenovo-tb522`（Lenovo Legion Tab Y900 13" / `TB522FU` / `mojito`，SM8750 / `PakalaPkg`）：
+  - 锁定 `ZUXOS_2.0.12.015_ST_260523`（`TB522FU_CN_OPEN_USER_Q00012.0_A16_ZUXOS_2.0.12.015_ST_260523`）单一原厂固件基线提取构建，已实机验证。
+  - 已实现：
+    - `oemowninfo` 分区支持
+    - RPMB `OemRegion` 支持
+    - `BoardIdDxe` 集成
+    - `BL_UNLOCK_SN1/2` 派生与发布
+    - 无基带 Wi-Fi-only 占位
+    - 开源 `AndromedaPkg/Driver/FontDxe/FontDxe.inf`
+    - 36 字节开源 `ACPI/DSDT.aml` 头部桩
+    - 7 个 Post-ABL 兼容性 DXE 补丁
+    - NO_AVB LUN4 零空洞更名分区布局（`xbmeta_a` / `qvmfw_a` / `qvmfw_b`）。
+- `TB710FU`（SM8650，分支参考）：
+  - 已具备：
+    - RPMB `OemRegion`
+    - `BoardIdDxe`
+    - `BL_UNLOCK_SN1/2`。
+  - 平台差异：
+    - 该机型分区表中不存在 `oemowninfo` 分区。
 
 ## `OemPlatformLibLenovo` 能力开关矩阵
 

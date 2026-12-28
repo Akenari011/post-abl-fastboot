@@ -416,6 +416,8 @@ IsCmdAllowedWhenTermsDeclined (IN  CONST CHAR8  *CmdLine,
 
 STATIC EFI_STATUS
 GetPartitionSizeViaName (IN CHAR16 *PartName, OUT CHAR8 *PartSize);
+STATIC VOID
+RefreshPublishedPartitionVars (VOID);
 STATIC EFI_STATUS
 FastbootCommandSetup (VOID *Base, UINT64 Size);
 STATIC VOID
@@ -809,6 +811,175 @@ STATIC VOID PopulateMultislotMetadata (VOID)
   return;
 }
 
+typedef struct {
+  CONST CHAR16 *LogicalName;
+  CONST CHAR16 *PhysicalName;
+  CONST CHAR8  *LogicalAscii;
+} FASTBOOT_RENAMED_PART_ALIAS;
+
+/* Fastboot-layer masking for zero-hole NO_AVB renamed partitions.
+ * Kept strictly in FastbootCmds.c so VerifiedBoot.c / PartitionTableUpdate.c
+ * continue to observe the real GPT layout (NO_AVB detection & diagnostics). */
+STATIC CONST FASTBOOT_RENAMED_PART_ALIAS mFastbootRenamedPartAliases[] = {
+  { L"vbmeta_a", L"xbmeta_a", "vbmeta_a" },
+  { L"pvmfw_a",  L"qvmfw_a",  "pvmfw_a"  },
+  { L"pvmfw_b",  L"qvmfw_b",  "pvmfw_b"  },
+};
+
+STATIC BOOLEAN
+IsFastbootRenamedAliasActive (IN UINTN Idx)
+{
+  if (!FixedPcdGetBool (PcdPablNoAvbSupported) ||
+      (Idx >= ARRAY_SIZE (mFastbootRenamedPartAliases))) {
+    return FALSE;
+  }
+
+  return (GetPartitionIndex ((CHAR16 *)mFastbootRenamedPartAliases[Idx].LogicalName) == INVALID_PTN) &&
+         (GetPartitionIndex ((CHAR16 *)mFastbootRenamedPartAliases[Idx].PhysicalName) != INVALID_PTN);
+}
+
+STATIC BOOLEAN
+IsHiddenRenamedPhysicalPartition (IN CONST CHAR16 *PartName)
+{
+  UINTN Idx;
+
+  if (PartName == NULL) {
+    return FALSE;
+  }
+
+  for (Idx = 0U; Idx < ARRAY_SIZE (mFastbootRenamedPartAliases); Idx++) {
+    if (IsFastbootRenamedAliasActive (Idx) &&
+        (StrCmp (PartName, mFastbootRenamedPartAliases[Idx].PhysicalName) == 0)) {
+      return TRUE;
+    }
+  }
+
+  return FALSE;
+}
+
+STATIC CONST CHAR8 *
+GetFastbootExposedPartAsciiName (IN CONST CHAR16 *PhysicalName)
+{
+  UINTN Idx;
+
+  if (PhysicalName == NULL) {
+    return NULL;
+  }
+
+  for (Idx = 0U; Idx < ARRAY_SIZE (mFastbootRenamedPartAliases); Idx++) {
+    if (IsFastbootRenamedAliasActive (Idx) &&
+        (StrCmp (PhysicalName, mFastbootRenamedPartAliases[Idx].PhysicalName) == 0)) {
+      return mFastbootRenamedPartAliases[Idx].LogicalAscii;
+    }
+  }
+
+  return NULL;
+}
+
+STATIC EFI_STATUS
+ResolveFastbootPhysicalPartition (
+  IN  CONST CHAR16 *LogicalName,
+  OUT CHAR16       *PhysicalOut,
+  IN  UINTN         PhysicalOutChars,
+  OUT BOOLEAN      *WasRedirected OPTIONAL
+  )
+{
+  UINTN Idx;
+
+  if ((LogicalName == NULL) || (PhysicalOut == NULL) ||
+      (PhysicalOutChars == 0U)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if (WasRedirected != NULL) {
+    *WasRedirected = FALSE;
+  }
+
+  if (IsHiddenRenamedPhysicalPartition (LogicalName)) {
+    return EFI_NOT_FOUND;
+  }
+
+  for (Idx = 0U; Idx < ARRAY_SIZE (mFastbootRenamedPartAliases); Idx++) {
+    if (IsFastbootRenamedAliasActive (Idx) &&
+        (StrCmp (LogicalName, mFastbootRenamedPartAliases[Idx].LogicalName) == 0)) {
+      StrnCpyS (PhysicalOut, PhysicalOutChars,
+                mFastbootRenamedPartAliases[Idx].PhysicalName,
+                PhysicalOutChars - 1U);
+      if (WasRedirected != NULL) {
+        *WasRedirected = TRUE;
+      }
+      DEBUG ((EFI_D_INFO, "Fastboot partition alias: %s -> %s\n",
+              LogicalName, PhysicalOut));
+      return EFI_SUCCESS;
+    }
+  }
+
+  StrnCpyS (PhysicalOut, PhysicalOutChars, LogicalName, PhysicalOutChars - 1U);
+  return EFI_SUCCESS;
+}
+
+STATIC BOOLEAN
+FastbootPartitionExistsLogical (IN CONST CHAR16 *LogicalName)
+{
+  CHAR16 PhysicalName[MAX_GPT_NAME_SIZE];
+
+  if ((LogicalName == NULL) || (LogicalName[0] == L'\0')) {
+    return FALSE;
+  }
+
+  if (EFI_ERROR (ResolveFastbootPhysicalPartition (LogicalName,
+                                                   PhysicalName,
+                                                   ARRAY_SIZE (PhysicalName),
+                                                   NULL))) {
+    return FALSE;
+  }
+
+  return (GetPartitionIndex (PhysicalName) != INVALID_PTN);
+}
+
+STATIC BOOLEAN
+FastbootPartitionHasMultiSlot (IN CONST CHAR16 *BaseName)
+{
+  CHAR16 SlotAName[MAX_GPT_NAME_SIZE];
+  CHAR16 SlotBName[MAX_GPT_NAME_SIZE];
+  UINTN  Len;
+
+  if ((BaseName == NULL) || (BaseName[0] == L'\0')) {
+    return FALSE;
+  }
+
+  Len = StrLen (BaseName);
+  if ((Len + 2U) >= ARRAY_SIZE (SlotAName)) {
+    return FALSE;
+  }
+
+  UnicodeSPrint (SlotAName, sizeof (SlotAName), L"%s_a", BaseName);
+  UnicodeSPrint (SlotBName, sizeof (SlotBName), L"%s_b", BaseName);
+
+  if (FastbootPartitionExistsLogical (SlotAName) &&
+      FastbootPartitionExistsLogical (SlotBName)) {
+    return TRUE;
+  }
+
+  if (IsHiddenRenamedPhysicalPartition (SlotAName) ||
+      IsHiddenRenamedPhysicalPartition (SlotBName)) {
+    return FALSE;
+  }
+
+  return PartitionHasMultiSlot (BaseName);
+}
+
+STATIC BOOLEAN
+IsVbmetaOrPvmfwPartitionName (IN CONST CHAR16 *PartName)
+{
+  if (PartName == NULL) {
+    return FALSE;
+  }
+
+  return (StrnCmp (PartName, L"vbmeta", 6) == 0) ||
+         (StrnCmp (PartName, L"pvmfw", 5) == 0);
+}
+
 #ifdef ENABLE_UPDATE_PARTITIONS_CMDS
 /* Helper function to write data to disk */
 STATIC EFI_STATUS
@@ -827,12 +998,16 @@ GetPartitionHasSlot (CHAR16 *PartitionName,
                      CHAR16 *SlotSuffix,
                      UINT32 SlotSuffixMaxSize)
 {
-  INT32 Index = INVALID_PTN;
+  BOOLEAN ExistsLogical = FALSE;
   BOOLEAN HasSlot = FALSE;
   Slot CurrentSlot;
 
-  Index = GetPartitionIndex (PartitionName);
-  if (Index == INVALID_PTN) {
+  if (IsHiddenRenamedPhysicalPartition (PartitionName)) {
+    return FALSE;
+  }
+
+  ExistsLogical = FastbootPartitionExistsLogical (PartitionName);
+  if (!ExistsLogical) {
     CurrentSlot = GetCurrentSlotSuffix ();
     StrnCpyS (SlotSuffix, SlotSuffixMaxSize, CurrentSlot.Suffix,
               StrLen (CurrentSlot.Suffix));
@@ -1390,7 +1565,16 @@ HandleRawImgFlash (IN CHAR16 *PartitionName,
     HasSlot = GetPartitionHasSlot (PartitionName, PartitionMaxSize, SlotSuffix,
                                    MAX_SLOT_SUFFIX_SZ);
 
-  Status = PartitionGetInfo (PartitionName, &BlockIo, &Handle);
+  {
+    CHAR16 PhysicalName[MAX_GPT_NAME_SIZE];
+    Status = ResolveFastbootPhysicalPartition (PartitionName,
+                                               PhysicalName,
+                                               ARRAY_SIZE (PhysicalName),
+                                               NULL);
+    if (!EFI_ERROR (Status)) {
+      Status = PartitionGetInfo (PhysicalName, &BlockIo, &Handle);
+    }
+  }
   if (Status != EFI_SUCCESS) {
 #ifdef NAND_UBI_VOLUME_FLASHING_ENABLED
     DEBUG ((EFI_D_ERROR, "[%s] Partition Not Found - trying volume\n",
@@ -1466,7 +1650,16 @@ HandleUbiImgFlash (
     DEBUG ((EFI_D_VERBOSE, "Partition has slot=%d\n", HasSlot));
   }
 
-  Status = PartitionGetInfo (PartitionName, &BlockIo, &Handle);
+  {
+    CHAR16 PhysicalName[MAX_GPT_NAME_SIZE];
+    Status = ResolveFastbootPhysicalPartition (PartitionName,
+                                               PhysicalName,
+                                               ARRAY_SIZE (PhysicalName),
+                                               NULL);
+    if (!EFI_ERROR (Status)) {
+      Status = PartitionGetInfo (PhysicalName, &BlockIo, &Handle);
+    }
+  }
   if (EFI_ERROR (Status)) {
     DEBUG ((EFI_D_ERROR, "Unable to get Parition Info\n"));
     return Status;
@@ -2012,6 +2205,8 @@ ReenumeratePartTable (VOID)
     }
   }
 
+  RefreshPublishedPartitionVars ();
+
   DEBUG ((EFI_D_INFO, "*************** New partition Table Dump Start "
                       "*******************\n"));
   PartitionDump ();
@@ -2099,6 +2294,8 @@ FlashPartitionTarget (IN CHAR16 *PartitionName,
 
   /* Send okay for next data sending */
   if (sparse_header->magic == SPARSE_HEADER_MAGIC) {
+    CHAR16 PhysicalName[MAX_GPT_NAME_SIZE];
+
     MultiSlotBoot = PartitionHasMultiSlot ((CONST CHAR16 *)L"boot");
     if (MultiSlotBoot) {
       HasSlot = GetPartitionHasSlot (PartitionName,
@@ -2109,7 +2306,13 @@ FlashPartitionTarget (IN CHAR16 *PartitionName,
       }
     }
 
-    Status = PartitionGetInfo (PartitionName, &BlockIo, &Handle);
+    Status = ResolveFastbootPhysicalPartition (PartitionName,
+                                               PhysicalName,
+                                               ARRAY_SIZE (PhysicalName),
+                                               NULL);
+    if (!EFI_ERROR (Status)) {
+      Status = PartitionGetInfo (PhysicalName, &BlockIo, &Handle);
+    }
     if (EFI_ERROR (Status)) {
       FastbootFail ("Partition not found");
       return Status;
@@ -2135,8 +2338,8 @@ FlashPartitionTarget (IN CHAR16 *PartitionName,
       ThreadFlashInfo->FlashNumDataBytes = mFlashNumDataBytes;
 
       StrnCpyS (ThreadFlashInfo->PartitionName, MAX_GPT_NAME_SIZE,
-              PartitionName, PartitionNameMaxLen);
-      ThreadFlashInfo->PartitionSize = PartitionNameMaxLen;
+                PhysicalName, ARRAY_SIZE (PhysicalName) - 1U);
+      ThreadFlashInfo->PartitionSize = MAX_GPT_NAME_SIZE;
 
       Status = CreateSparseImgFlashThread (ThreadFlashInfo);
       if (!EFI_ERROR (Status) && SendOkayOnSuccess) {
@@ -2149,8 +2352,8 @@ FlashPartitionTarget (IN CHAR16 *PartitionName,
       !IsUseMThreadParallel () ||
       (PartitionSize <= MaxDownLoadSize) ||
       IsDisableParallelDownloadFlash ()) {
-      FlashResult = HandleSparseImgFlash (PartitionName,
-                                        PartitionNameMaxLen,
+      FlashResult = HandleSparseImgFlash (PhysicalName,
+                                        ARRAY_SIZE (PhysicalName),
                                         mFlashDataBuffer, mFlashNumDataBytes);
       IsFlashComplete = TRUE;
       StopUsbTimer ();
@@ -2620,7 +2823,14 @@ CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
                           SlotNames[0], ARRAY_SIZE (SlotNames[0]),
                           SlotNames[1], ARRAY_SIZE (SlotNames[1]))) {
     for (SlotIdx = 0; SlotIdx < 2; SlotIdx++) {
-      Status = PartitionGetInfo (SlotNames[SlotIdx], &BlockIo, &Handle);
+      CHAR16 PhysicalSlotName[MAX_GPT_NAME_SIZE];
+      Status = ResolveFastbootPhysicalPartition (SlotNames[SlotIdx],
+                                                 PhysicalSlotName,
+                                                 ARRAY_SIZE (PhysicalSlotName),
+                                                 NULL);
+      if (!EFI_ERROR (Status)) {
+        Status = PartitionGetInfo (PhysicalSlotName, &BlockIo, &Handle);
+      }
       if (EFI_ERROR (Status)) {
         AsciiSPrint (FlashResultStr, MAX_RSP_SIZE, "(%s) No such partition",
                      SlotNames[SlotIdx]);
@@ -2641,7 +2851,7 @@ CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
       FastbootInfo (FlashResultStr);
       WaitForTransferComplete ();
     }
-    if (StrnCmp (PartitionName, L"vbmeta", 6) == 0) {
+    if (IsVbmetaOrPvmfwPartitionName (PartitionName)) {
       RefreshTrailingBootVars ();
     }
     FastbootOkay ("");
@@ -2659,7 +2869,7 @@ CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
     Status = FlashPartitionTarget (PartitionName, ARRAY_SIZE (PartitionName),
                                    TRUE, TRUE);
     if (!EFI_ERROR (Status)) {
-      if (StrnCmp (PartitionName, L"vbmeta", 6) == 0) {
+      if (IsVbmetaOrPvmfwPartitionName (PartitionName)) {
         RefreshTrailingBootVars ();
       } else if (StrCmp (PartitionName, L"super") == 0) {
         InvalidateSuperPartitionCache ();
@@ -2870,7 +3080,16 @@ CmdErase (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
   // Build output string
   UnicodeSPrint (OutputString, sizeof (OutputString),
                  L"Erasing partition %s\r\n", PartitionName);
-  Status = FastbootErasePartition (PartitionName);
+  {
+    CHAR16 PhysicalName[MAX_GPT_NAME_SIZE];
+    Status = ResolveFastbootPhysicalPartition (PartitionName,
+                                               PhysicalName,
+                                               ARRAY_SIZE (PhysicalName),
+                                               NULL);
+    if (!EFI_ERROR (Status)) {
+      Status = FastbootErasePartition (PhysicalName);
+    }
+  }
   if (EFI_ERROR (Status)) {
     FastbootFail ("Check device console.");
     DEBUG ((EFI_D_ERROR, "Couldn't erase image:  %r\n", Status));
@@ -2883,7 +3102,7 @@ CmdErase (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
       RefreshPostAblMiscVars ();
       FastbootInfo ("misc cleared; Post-ABL persistent config reset and reloaded");
       WaitForTransferComplete ();
-    } else if ((StrnCmp (PartitionName, L"vbmeta", 6) == 0) ||
+    } else if (IsVbmetaOrPvmfwPartitionName (PartitionName) ||
                (StrnCmp (PartitionName, L"boot", 4) == 0)) {
       RefreshTrailingBootVars ();
     } else if (StrCmp (PartitionName, L"super") == 0) {
@@ -4035,7 +4254,7 @@ CmdGetVar (CONST CHAR8 *Arg, VOID *Data, UINT32 Size)
 
       AsciiStrToUnicodeStrS (Token, PartNameUniStr, ARRAY_SIZE (PartNameUniStr));
 
-      if (PartitionHasMultiSlot (PartNameUniStr)) {
+      if (FastbootPartitionHasMultiSlot (PartNameUniStr)) {
         CurrentSlot = GetCurrentSlotSuffix ();
         UnicodeStrToAsciiStrS (CurrentSlot.Suffix, CurrentSlotAsc,
                                ARRAY_SIZE (CurrentSlotAsc));
@@ -4107,9 +4326,14 @@ CmdGetVar (CONST CHAR8 *Arg, VOID *Data, UINT32 Size)
     }
     if ((PartToken[0] != '\0') &&
         (AsciiStrLen (PartToken) < ARRAY_SIZE (PartNameUniStr))) {
+      CHAR16 PhysicalName[MAX_GPT_NAME_SIZE];
       AsciiStrToUnicodeStrS (PartToken, PartNameUniStr,
                              ARRAY_SIZE (PartNameUniStr));
-      if (!EFI_ERROR (GetPartitionSizeViaName (PartNameUniStr, DynSizeResp))) {
+      if (!EFI_ERROR (ResolveFastbootPhysicalPartition (PartNameUniStr,
+                                                        PhysicalName,
+                                                        ARRAY_SIZE (PhysicalName),
+                                                        NULL)) &&
+          !EFI_ERROR (GetPartitionSizeViaName (PhysicalName, DynSizeResp))) {
         FastbootOkay (DynSizeResp);
         return;
       }
@@ -4388,6 +4612,8 @@ CmdFetch (CONST CHAR8 *Arg, VOID *Data, UINT32 Size)
   WaitForFlashFinished ();
 
   if (AsciiStrLen (PartStr) < ARRAY_SIZE (PartitionName)) {
+    CHAR16 PhysicalName[MAX_GPT_NAME_SIZE];
+
     AsciiStrToUnicodeStrS (PartStr, PartitionName, ARRAY_SIZE (PartitionName));
 
     if (StrCmp (PartitionName, L"raw_boot") == 0) {
@@ -4402,11 +4628,25 @@ CmdFetch (CONST CHAR8 *Arg, VOID *Data, UINT32 Size)
       StrCpyS (PartitionName, ARRAY_SIZE (PartitionName), L"boot_b");
     }
 
-    Status = PartitionGetInfo (PartitionName, &BlockIo, &Handle);
-    if (EFI_ERROR (Status) && PartitionHasMultiSlot ((CONST CHAR16 *)L"boot")) {
+    Status = ResolveFastbootPhysicalPartition (PartitionName,
+                                               PhysicalName,
+                                               ARRAY_SIZE (PhysicalName),
+                                               NULL);
+    if (!EFI_ERROR (Status)) {
+      Status = PartitionGetInfo (PhysicalName, &BlockIo, &Handle);
+    }
+    if (EFI_ERROR (Status) &&
+        !IsHiddenRenamedPhysicalPartition (PartitionName) &&
+        PartitionHasMultiSlot ((CONST CHAR16 *)L"boot")) {
       GetPartitionHasSlot (PartitionName, ARRAY_SIZE (PartitionName), SlotSuffix,
                            MAX_SLOT_SUFFIX_SZ);
-      Status = PartitionGetInfo (PartitionName, &BlockIo, &Handle);
+      Status = ResolveFastbootPhysicalPartition (PartitionName,
+                                                 PhysicalName,
+                                                 ARRAY_SIZE (PhysicalName),
+                                                 NULL);
+      if (!EFI_ERROR (Status)) {
+        Status = PartitionGetInfo (PhysicalName, &BlockIo, &Handle);
+      }
     }
   } else {
     Status = EFI_INVALID_PARAMETER;
@@ -6856,6 +7096,51 @@ GetPartitionSizeViaName (IN CHAR16 *PartName, OUT CHAR8 * PartSize)
 
 }
 
+STATIC BOOLEAN
+IsManagedPublishedPartitionVar (IN CONST CHAR8 *Name)
+{
+  UINTN Addr;
+  UINTN Start;
+  UINTN End;
+
+  if (Name == NULL) {
+    return FALSE;
+  }
+
+  Start = (UINTN)&PublishedPartInfo[0];
+  End   = (UINTN)&PublishedPartInfo[ARRAY_SIZE (PublishedPartInfo)];
+  Addr  = (UINTN)Name;
+  if ((Addr >= Start) && (Addr < End)) {
+    return TRUE;
+  }
+
+  return (AsciiStrCmp (Name, "has-slot:vbmeta") == 0) ||
+         (AsciiStrCmp (Name, "has-slot:pvmfw") == 0);
+}
+
+STATIC VOID
+ClearManagedPublishedPartitionVars (VOID)
+{
+  FASTBOOT_VAR *Current = Varlist;
+  FASTBOOT_VAR *Prev = NULL;
+  FASTBOOT_VAR *Next = NULL;
+
+  while (Current != NULL) {
+    Next = Current->next;
+    if (IsManagedPublishedPartitionVar (Current->name)) {
+      if (Prev == NULL) {
+        Varlist = Next;
+      } else {
+        Prev->next = Next;
+      }
+      FreePool (Current);
+    } else {
+      Prev = Current;
+    }
+    Current = Next;
+  }
+}
+
 STATIC EFI_STATUS
 PublishGetVarPartitionInfo (
                             IN struct GetVarPartitionInfo *PublishedPartInfo,
@@ -6865,8 +7150,11 @@ PublishGetVarPartitionInfo (
   EFI_STATUS Status = EFI_INVALID_PARAMETER;
   EFI_STATUS RetStatus = EFI_SUCCESS;
   CHAR16 *PartitionNameUniCode = NULL;
+  CONST CHAR8 *ExposedAsciiName = NULL;
   BOOLEAN PublishType;
   BOOLEAN PublishSize;
+
+  ClearManagedPublishedPartitionVars ();
 
   /* Clear Published Partition Buffer */
   gBS->SetMem (PublishedPartInfo,
@@ -6874,7 +7162,9 @@ PublishGetVarPartitionInfo (
 
   /* Loop will go through each partition entry
      and publish info for all partitions.*/
-  for (PtnLoopCount = 0; PtnLoopCount < NumParts; PtnLoopCount++) {
+  for (PtnLoopCount = 0;
+       (PtnLoopCount < NumParts) && (PtnLoopCount < MAX_NUM_PARTITIONS);
+       PtnLoopCount++) {
     PublishType = FALSE;
     PublishSize = FALSE;
     PartitionNameUniCode = PtnEntries[PtnLoopCount].PartEntry.PartitionName;
@@ -6882,10 +7172,18 @@ PublishGetVarPartitionInfo (
     if (PartitionNameUniCode[0] == '\0') {
       continue;
     }
-    Status = UnicodeStrToAsciiStrS (
-        PtnEntries[PtnLoopCount].PartEntry.PartitionName,
-        (CHAR8 *)PublishedPartInfo[PtnLoopCount].part_name,
-        sizeof (PublishedPartInfo[PtnLoopCount].part_name));
+    ExposedAsciiName = GetFastbootExposedPartAsciiName (PartitionNameUniCode);
+    if (ExposedAsciiName != NULL) {
+      Status = AsciiStrCpyS (
+          (CHAR8 *)PublishedPartInfo[PtnLoopCount].part_name,
+          sizeof (PublishedPartInfo[PtnLoopCount].part_name),
+          ExposedAsciiName);
+    } else {
+      Status = UnicodeStrToAsciiStrS (
+          PtnEntries[PtnLoopCount].PartEntry.PartitionName,
+          (CHAR8 *)PublishedPartInfo[PtnLoopCount].part_name,
+          sizeof (PublishedPartInfo[PtnLoopCount].part_name));
+    }
     if (EFI_ERROR (Status)) {
       DEBUG ((EFI_D_VERBOSE,
               "Skipping static var publish for long partition name: %s\n",
@@ -6951,7 +7249,30 @@ PublishGetVarPartitionInfo (
         RetStatus = EFI_INVALID_PARAMETER;
     }
   }
+
+  if (PartitionHasMultiSlot ((CONST CHAR16 *)L"boot")) {
+    if (FastbootPartitionHasMultiSlot ((CONST CHAR16 *)L"vbmeta")) {
+      FastbootPublishVar ("has-slot:vbmeta", "yes");
+    }
+    if (FastbootPartitionHasMultiSlot ((CONST CHAR16 *)L"pvmfw")) {
+      FastbootPublishVar ("has-slot:pvmfw", "yes");
+    }
+  }
+
   return RetStatus;
+}
+
+STATIC VOID
+RefreshPublishedPartitionVars (VOID)
+{
+  UINT32     PartitionCount = 0;
+  EFI_STATUS Status;
+
+  GetPartitionCount (&PartitionCount);
+  Status = PublishGetVarPartitionInfo (PublishedPartInfo, PartitionCount);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((EFI_D_ERROR, "Failed to refresh part info for all partitions\n"));
+  }
 }
 
 STATIC EFI_STATUS

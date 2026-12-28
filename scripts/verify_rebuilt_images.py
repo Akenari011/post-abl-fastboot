@@ -1862,6 +1862,7 @@ def verify_noavb_vbh(img_path: Path, cfg: dict, fd_bytes: bytes) -> dict:
     vbh_sha_marker = b"NoAVB KeyMint: VbhSha256="
     live_chain_marker = b"avb2-live-chain"
     renamed_xbmeta_marker = b"avb2-live-chain(xbmeta_a)"
+    fb_alias_marker = b"Fastboot partition alias: %s -> %s\n"
     migrate_gpt_marker = b"oem migrate-gpt"
     misc_record_marker = b"avb2-misc-record"
     verity_enforcing_marker = b"androidboot.veritymode=enforcing"
@@ -1884,7 +1885,7 @@ def verify_noavb_vbh(img_path: Path, cfg: dict, fd_bytes: bytes) -> dict:
     baseline = cfg.get("no_avb_vbh")
     if not supports_no_avb:
         assert baseline is None, f"{img_path.name}: no_avb_vbh cannot be set when supports_no_avb=false"
-        for leaked in (vbh_src_marker, live_chain_marker, misc_record_marker, static_marker):
+        for leaked in (vbh_src_marker, live_chain_marker, misc_record_marker, static_marker, fb_alias_marker):
             assert leaked not in pe, (
                 f"{img_path.name}: NO_AVB VBHash engine marker {leaked!r} leaked when supports_no_avb=false"
             )
@@ -1900,12 +1901,15 @@ def verify_noavb_vbh(img_path: Path, cfg: dict, fd_bytes: bytes) -> dict:
         vbh_sha_marker,
         live_chain_marker,
         renamed_xbmeta_marker,
+        fb_alias_marker,
         migrate_gpt_marker,
         misc_record_marker,
         verity_enforcing_marker,
         verity_managed_marker,
         vbmeta_inv_err_marker,
         vbmeta_dev_partuuid_marker,
+        b"has-slot:vbmeta\x00",
+        b"has-slot:pvmfw\x00",
         b"oem-rot-vbh-sha256\x00",
         b"oem-rot-vbh-source\x00",
     ):

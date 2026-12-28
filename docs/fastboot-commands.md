@@ -122,6 +122,15 @@ fastboot erase metadata
 
 将旧版 NO_AVB 删分区打洞的 LUN4 GPT 无损原地迁移为零空洞更名布局。传入 `dry-run` 仅预演不写盘；传入 `apply`（或省略参数）执行落盘并刷新分区表。
 
+### 零空洞更名分区的标准 Fastboot 兼容重定向
+
+在已启用零空洞更名布局（GPT 内使用 `xbmeta_a` 与可选的 `qvmfw_a` / `qvmfw_b`）的 NO_AVB 设备上，标准 Fastboot 协议层会自动将改名分区映射回标准名称，以完整兼容现有刷机脚本与主机端 `fastboot` 客户端：
+
+- 标准分区变量（`getvar all`、`partition-size:*`、`partition-type:*`、`has-slot:vbmeta`、`has-slot:pvmfw`）统一以 `vbmeta_a`、`pvmfw_a`、`pvmfw_b` 对外发布，不再暴露 `xbmeta_a` / `qvmfw_a` / `qvmfw_b`；
+- `fastboot flash`（含不带槽位、`*_a`、`*_b`、`*_ab`、sparse 与 meta 镜像）、`fastboot erase` 及 `fastboot fetch` 对 `vbmeta_a` / `pvmfw_a` / `pvmfw_b` 的请求自动重定向至物理 `xbmeta_a` / `qvmfw_a` / `qvmfw_b`，对外部直接请求的 `xbmeta_a` / `qvmfw_*` 返回不存在；
+- `pvmfw` 与 `qvmfw` 继续保持关键分区保护（需先执行 `fastboot flashing unlock_critical`）；
+- PABL-FB 自有诊断变量与命令（`oem-rot-source`、`oem-rot-vbh-source`、`oem verify-oem-rot`、`oem migrate-gpt`）仍保持展示真实内部分区名，便于排障核验。
+
 ## 启动、重启与电源控制
 
 | 命令 | 说明 |

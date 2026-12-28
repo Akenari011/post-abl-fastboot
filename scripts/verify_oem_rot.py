@@ -338,6 +338,7 @@ def verify_fastboot(serial: Optional[str], stock_info: Optional[dict[str, Any]])
     if not (
         vals["oem-rot-source"].startswith("vbmeta_system")
         or vals["oem-rot-source"].startswith("vbmeta")
+        or vals["oem-rot-source"] == "xbmeta_a"
     ):
         failures.append(f"Expected OEM vbmeta source, got {vals['oem-rot-source']!r}")
     try:
@@ -462,6 +463,7 @@ def verify_adb(serial: Optional[str], stock_info: Optional[dict[str, Any]]) -> b
     vbmeta_candidates = [
         f"/dev/block/by-name/vbmeta_system{suffix}",
         f"/dev/block/by-name/vbmeta{suffix}",
+        "/dev/block/by-name/xbmeta_a",
         "/dev/block/by-name/vbmeta_system",
         "/dev/block/by-name/vbmeta",
     ]
@@ -510,7 +512,11 @@ def verify_adb(serial: Optional[str], stock_info: Optional[dict[str, Any]]) -> b
         m_vbh_src = re.search(r"VbhSource=(\S+)", joined)
         m_vbh = re.search(r"VbhSha256=([0-9a-f]{64})", joined)
 
-        if not m_src or not (m_src.group(1).startswith("vbmeta_system") or m_src.group(1).startswith("vbmeta")):
+        if not m_src or not (
+            m_src.group(1).startswith("vbmeta_system")
+            or m_src.group(1).startswith("vbmeta")
+            or m_src.group(1) == "xbmeta_a"
+        ):
             failures.append(f"Unexpected PkSrc in {fblog_name}: {m_src.group(1) if m_src else 'missing'}")
         if not m_vbh_src or not (
             m_vbh_src.group(1).startswith("avb2-")

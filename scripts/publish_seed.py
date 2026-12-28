@@ -45,6 +45,8 @@ def parse_origin_owner_repo() -> tuple[str, str] | None:
         ["git", "-C", str(ROOT), "remote", "get-url", "origin"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     if res.returncode != 0:
         return None
@@ -82,7 +84,13 @@ def ensure_gh_authenticated(require_login: bool = True) -> str | None:
             raise RuntimeError("`gh` CLI not found in PATH. Install GitHub CLI and run `gh auth login`.")
         return None
 
-    status = subprocess.run(["gh", "auth", "status"], capture_output=True, text=True)
+    status = subprocess.run(
+        ["gh", "auth", "status"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
     if status.returncode != 0:
         if require_login:
             raise RuntimeError(
@@ -91,7 +99,13 @@ def ensure_gh_authenticated(require_login: bool = True) -> str | None:
             )
         return None
 
-    whoami = subprocess.run(["gh", "api", "user", "-q", ".login"], capture_output=True, text=True)
+    whoami = subprocess.run(
+        ["gh", "api", "user", "-q", ".login"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
     if whoami.returncode != 0:
         if require_login:
             raise RuntimeError(f"Failed to query current GitHub user via `gh api user`: {whoami.stderr.strip()}")
@@ -187,6 +201,8 @@ def update_release_sha256sums(
         ],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     if dl.returncode == 0 and sums_path.is_file():
         existing_text = sums_path.read_text(encoding="utf-8")
@@ -217,6 +233,8 @@ def verify_remote_asset_present(repo: str, tag: str, asset_name: str) -> None:
         ["gh", "release", "view", tag, "--repo", repo, "--json", "assets", "-q", ".assets[].name"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     if res.returncode != 0:
         raise RuntimeError(f"Failed to list release assets on {repo}@{tag}: {res.stderr.strip()}")
@@ -473,6 +491,9 @@ def main(argv: list[str] | None = None) -> int:
 
             if args.trigger_build:
                 trigger_cloud_build(device_spec)
+    except KeyboardInterrupt:
+        print("\n[publish_seed] Interrupted by user; temporary seed files cleaned up.", file=sys.stderr)
+        return 130
     except Exception as exc:
         print(f"[publish_seed] ERROR: {exc}", file=sys.stderr)
         return 1

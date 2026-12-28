@@ -621,12 +621,138 @@ jobs:
           mv -f SHA256SUMS.txt release_artifacts/SHA256SUMS.txt
 
           COMMIT_SUBJECT="$(git log -1 --format='%s' "${GITHUB_SHA}")"
+          python3 - <<'PY' > release_contributors.md
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+
+          repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
+          sha = os.environ.get("GITHUB_SHA", "").strip()
+          tag = os.environ.get("TAG", "").strip()
+
+          def run(cmd):
+              return subprocess.run(cmd, text=True, capture_output=True, encoding="utf-8", errors="replace")
+
+          prev_tag = ""
+          res = run(["git", "describe", "--tags", "--abbrev=0", f"{sha}^"])
+          if res.returncode == 0:
+              candidate = res.stdout.strip()
+              if candidate and candidate != tag:
+                  prev_tag = candidate
+
+          rev_range = f"{prev_tag}..{sha}" if prev_tag else sha
+          log_res = run([
+              "git", "log", "--no-merges",
+              "--format=%H%x1f%an%x1f%ae%x1f%s",
+              rev_range,
+          ])
+          if log_res.returncode != 0:
+              print(f"WARN: git log failed: {log_res.stderr.strip()}", file=sys.stderr)
+              sys.exit(0)
+
+          commits = []
+          for line in log_res.stdout.splitlines():
+              parts = line.split("\x1f", 3)
+              if len(parts) != 4:
+                  continue
+              c_sha, c_name, c_email, c_subject = parts
+              if "[skip ci]" in c_subject.lower():
+                  continue
+              if c_name.endswith("[bot]") or c_email.endswith("[bot]@users.noreply.github.com"):
+                  continue
+              commits.append((c_sha, c_name.strip(), c_email.strip(), c_subject.strip()))
+
+          if not commits:
+              sys.exit(0)
+
+          sha_to_login = {}
+          if repo and prev_tag:
+              api_res = run([
+                  "gh", "api",
+                  "--paginate",
+                  f"repos/{repo}/compare/{prev_tag}...{sha}",
+                  "--jq", ".commits[] | {sha: .sha, login: (.author.login // \"\"), type: (.author.type // \"\")}",
+              ])
+              if api_res.returncode == 0:
+                  for raw in api_res.stdout.splitlines():
+                      raw = raw.strip()
+                      if not raw:
+                          continue
+                      try:
+                          item = json.loads(raw)
+                      except json.JSONDecodeError:
+                          continue
+                      login = (item.get("login") or "").strip()
+                      ctype = (item.get("type") or "").strip()
+                      if login and ctype != "Bot" and not login.endswith("[bot]"):
+                          sha_to_login[item.get("sha", "")] = login
+              else:
+                  print(f"WARN: gh api compare failed, falling back to email parsing: {api_res.stderr.strip()}", file=sys.stderr)
+
+          noreply_re = re.compile(r"^(?:\d+\+)?([A-Za-z0-9-]+)@users\.noreply\.github\.com$")
+
+          def resolve_author(c_sha, c_name, c_email):
+              if c_sha in sha_to_login:
+                  return (sha_to_login[c_sha], True)
+              m = noreply_re.match(c_email)
+              if m:
+                  login = m.group(1)
+                  if not login.endswith("[bot]"):
+                      return (login, True)
+              return (c_name or c_email, False)
+
+          # Keyed by lower_name -> [display_name, is_github_login, count]; merge plain name with matching @login
+          contributors = {}
+          resolved_commits = []
+          for c_sha, c_name, c_email, c_subject in commits:
+              ident, is_gh = resolve_author(c_sha, c_name, c_email)
+              key = ident.lower()
+              if key not in contributors:
+                  contributors[key] = [ident, is_gh, 0]
+              elif is_gh and not contributors[key][1]:
+                  contributors[key][0] = ident
+                  contributors[key][1] = True
+              contributors[key][2] += 1
+              resolved_commits.append((c_sha[:7], c_subject, ident))
+
+          sorted_contribs = sorted(
+              contributors.values(),
+              key=lambda item: (-item[2], not item[1], item[0].lower()),
+          )
+
+          print("### Contributors")
+          print("")
+          for ident, is_gh, count in sorted_contribs:
+              mention = f"@{ident}" if is_gh else ident
+              unit = "commit" if count == 1 else "commits"
+              print(f"- {mention} ({count} {unit})")
+          print("")
+
+          if prev_tag:
+              summary_label = f"Full Changelog: <code>{prev_tag}...{tag}</code> ({len(resolved_commits)} commits)"
+              print("<details>")
+              print(f"<summary>{summary_label}</summary>")
+              print("")
+              for short_sha, subject, ident in resolved_commits:
+                  print(f"- `{short_sha}` {subject} (by {ident})")
+              if repo:
+                  print("")
+                  print(f"Compare: https://github.com/{repo}/compare/{prev_tag}...{tag}")
+              print("</details>")
+              print("")
+          PY
+
           {
             if [ -n "${CHANGELOG_FILE}" ]; then
               cat "${CHANGELOG_FILE}"
               echo ""
               echo "---"
               echo ""
+            fi
+            if [ -s release_contributors.md ]; then
+              cat release_contributors.md
             fi
             echo "## Automated CI Build (${TAG})"
             echo ""
@@ -664,6 +790,8 @@ jobs:
             echo "### Flashing Notes"
             echo "- Always back up stock \`boot\` and \`gpt_main4\` before flashing."
             echo "- Flash the device-matching \`PABL-FB_<TAG>_<DATE>.img\` via \`fastbootd\` (\`fastboot flash boot\`) or \`fastboot flash pabl_fb\` when updating an existing trailing-kernel layout."
+            echo "- Xiaomi devices support flashing via Bootloader (stock Fastboot, e.g. \`fastboot flash boot\` and \`fastboot flash partition:4\` with \`gpt_tool.py --fastboot-both\`)."
+            echo "- Android privileged (root) flashing is available for testing (\`scripts/flash_pabl_android.py\`, experimental — ensure full backups are made first)."
           } > release_notes.md
 
           gh release create "${TAG}" \

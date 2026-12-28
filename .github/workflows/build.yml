@@ -703,19 +703,70 @@ jobs:
                       return (login, True)
               return (c_name or c_email, False)
 
-          # Keyed by lower_name -> [display_name, is_github_login, count]; merge plain name with matching @login
+          # Build historical author fingerprints from prev_tag for first-time contributor detection
+          prior_logins = set()
+          prior_emails = set()
+          prior_names = set()
+          if prev_tag:
+              hist_res = run([
+                  "git", "log", "--no-merges",
+                  "--format=%an%x1f%ae",
+                  prev_tag,
+              ])
+              if hist_res.returncode == 0:
+                  for line in hist_res.stdout.splitlines():
+                      h_parts = line.split("\x1f", 1)
+                      if len(h_parts) != 2:
+                          continue
+                      h_name, h_email = h_parts[0].strip(), h_parts[1].strip()
+                      if h_name:
+                          prior_names.add(h_name.lower())
+                      if h_email:
+                          prior_emails.add(h_email.lower())
+                          m = noreply_re.match(h_email)
+                          if m:
+                              prior_logins.add(m.group(1).lower())
+
+          # Keyed by lower_name -> [display_name, is_github_login, count, emails, names]; merge plain name with matching @login
           contributors = {}
           resolved_commits = []
           for c_sha, c_name, c_email, c_subject in commits:
               ident, is_gh = resolve_author(c_sha, c_name, c_email)
               key = ident.lower()
               if key not in contributors:
-                  contributors[key] = [ident, is_gh, 0]
+                  contributors[key] = [ident, is_gh, 0, set(), set()]
               elif is_gh and not contributors[key][1]:
                   contributors[key][0] = ident
                   contributors[key][1] = True
               contributors[key][2] += 1
+              if c_email:
+                  contributors[key][3].add(c_email.lower())
+              if c_name:
+                  contributors[key][4].add(c_name.lower())
               resolved_commits.append((c_sha[:7], c_subject, ident))
+
+          def is_first_time(ident, is_gh, emails, names):
+              if not prev_tag:
+                  return False
+              if is_gh and ident.lower() in prior_logins:
+                  return False
+              if any(e in prior_emails for e in emails):
+                  return False
+              if any(n in prior_names for n in names):
+                  return False
+              if is_gh and repo:
+                  chk = run([
+                      "gh", "api",
+                      f"repos/{repo}/commits?author={ident}&sha={prev_tag}&per_page=1",
+                      "--jq", "length",
+                  ])
+                  if chk.returncode == 0:
+                      try:
+                          if int(chk.stdout.strip()) > 0:
+                              return False
+                      except ValueError:
+                          pass
+              return True
 
           sorted_contribs = sorted(
               contributors.values(),
@@ -724,10 +775,11 @@ jobs:
 
           print("### Contributors")
           print("")
-          for ident, is_gh, count in sorted_contribs:
+          for ident, is_gh, count, emails, names in sorted_contribs:
               mention = f"@{ident}" if is_gh else ident
               unit = "commit" if count == 1 else "commits"
-              print(f"- {mention} ({count} {unit})")
+              badge = " — *First-time contributor*" if is_first_time(ident, is_gh, emails, names) else ""
+              print(f"- {mention} ({count} {unit}){badge}")
           print("")
 
           if prev_tag:

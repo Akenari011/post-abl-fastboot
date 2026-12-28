@@ -77,6 +77,8 @@ OTA 开始前，`libpabl_ue_hook.so` 拦截 `setSlotAsUnbootable(target_slot)` �
 在 WSL2 中（需准备 Android NDK r29，默认 `$HOME/ndk/android-ndk-r29`）执行：
 
 ```bash
+bash scripts/build.sh --target ota_module
+# 或直接调用底层模块构建脚本：
 bash android_ota/build_module.sh
 ```
 

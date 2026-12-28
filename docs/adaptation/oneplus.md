@@ -64,7 +64,7 @@
 完成设备配置档案后，使用统一构建与校验入口：
 
 ```bash
-bash scripts/build.sh --device <soc>/oneplus-<codename>
+bash scripts/build.sh --target <soc>/oneplus-<codename>
 ```
 
 ```powershell

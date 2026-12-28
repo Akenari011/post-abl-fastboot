@@ -134,7 +134,7 @@ python scripts\extract_dxe.py --device <soc>/<vendor>-<codename> --firmware http
 - 镜像与 BootShim：`bootshim.uefi_base` / `uefi_size`、`bootimg.header_version`（v3 或 v4）、`pagesize`、`output_image_name`、`intermediate_fd_name` 与 `intermediate_dtb`。
 - 厂商能力配置：`oem_profile`（`library`、各布尔开关、`fastboot_hotkey`、`boot_hw_wdog_guard`）。
 - 自动化校验断言：`verify` 下的 `expected_resolution`、可选 `top_safe_area_px`、`smbios_tokens`、`abl_product`、`banner_model`、`omitted_dxe_guids`、`required_dxe_guids`、`required_raw_files`、`apriori_order`、`dxe_binary_patches`（逐项校验所有补丁偏移与期望十六进制字节）、`memory_map_checks`、`sec_finder_token`、`dload_cookie_addr` 与 `check_bds_linuxloader_only`。
-- 单一固件基线与本地提取缓存配置：在 `firmware_extract` 中锁定唯一原厂固件基线版本 `baseline_version`、`uefi_elf_sha256`、`android_dtb_sha256`（以及可选的 `vendor_boot_sha256`、`android_dtb_model`、`seed_asset`）、`expected_raw_files_count`、平台共享表 `config/devices/qcom_dxe_guids.json` 之外的新增厂商驱动 GUID 映射 `dxe_guids`，以及所有补丁后驱动的精确哈希 `patched_dxe_sha256`。统一提取脚本 `scripts/extract_dxe.py --device <soc>/<vendor>-<codename>` 会自动读取该机型的 `DXE.dsc.inc` 与 `DXE.inc` 清单，严格按固定偏移打补丁并执行 `.reloc` 与补丁后哈希强校验（不做跨版本启发式偏移探测，无需为新机型另写提取脚本）；提取产物默认写入本地未追踪的 `extracted/<soc>/<device>/` 目录，可配合 `--skip-if-cached` 作为编译中间件由 `scripts/build.sh` 自动叠加至编译工作区，亦可附加 `--export-seed <out.tar.xz>` 导出仅含未打补丁 `uefi.elf` 与 `stock_dtb.dtb` 的最小种子归档。
+- 单一固件基线与本地提取缓存配置：在 `firmware_extract` 中锁定唯一原厂固件基线版本 `baseline_version`、`uefi_elf_sha256`、`android_dtb_sha256`（以及可选的 `vendor_boot_sha256`、`android_dtb_model`、`seed_asset`）、`expected_raw_files_count`、平台共享表 `config/devices/qcom_dxe_guids.json` 之外的新增厂商驱动 GUID 映射 `dxe_guids`，以及所有补丁后驱动的精确哈希 `patched_dxe_sha256`。统一提取脚本 `scripts/extract_dxe.py --device <soc>/<vendor>-<codename>` 会自动读取该机型的 `DXE.dsc.inc` 与 `DXE.inc` 清单，严格按固定偏移打补丁并执行 `.reloc` 与补丁后哈希强校验（不做跨版本启发式偏移探测，无需为新机型另写提取脚本）；提取产物默认写入本地未追踪的 `extracted/<soc>/<device>/` 目录，可配合 `--skip-if-cached` 作为编译中间件由 `scripts/build_device.sh` 自动叠加至编译工作区，亦可附加 `--export-seed <out.tar.xz>` 导出仅含未打补丁 `uefi.elf` 与 `stock_dtb.dtb` 的最小种子归档。
 
 ## 7. NO_AVB 分区表重命名布局与 `android_ota` 零配置适配
 
@@ -147,10 +147,10 @@ python scripts\extract_dxe.py --device <soc>/<vendor>-<codename> --firmware http
 ## 8. 构建、校验与非破坏性试机
 
 1. 在提交或编译前确保所有文本文件保持纯 LF（`\n`）换行。
-2. 在 WSL2 中执行全量干净编译（同时自动编译 `android_ota` 并运行全部主机单元测试）：
+2. 在 WSL2 中执行全量干净编译（如需一并编译 `android_ota` 并运行全部主机单元测试，可在目标列表中追加 `ota_module`）：
 
 ```bash
-wsl -d Ubuntu-22.04 -e env CLEAN_BUILD=1 bash scripts/build.sh --device <soc>/<vendor>-<codename>
+wsl -d Ubuntu-22.04 -e bash scripts/build.sh --target <soc>/<vendor>-<codename>,ota_module --clean
 ```
 
 3. 在 Windows 或 WSL2 中运行配置驱动镜像校验脚本，确认输出 `ALL VERIFICATION CHECKS PASSED.`：

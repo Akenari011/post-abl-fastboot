@@ -37,7 +37,7 @@
   2. **提取脚本严禁做跨版本主动探测或启发式偏移猜测**：提取脚本必须严格按照配置文件中的固定 `(offset, patch_hex)` 打补丁，检查 PE `.reloc` 重定位表零重叠，并对补丁后 `.efi` 执行 SHA-256 精确比对；当输入固件版本不匹配时必须立即报错退出（Fail-Fast），禁止尝试动态指令扫描或跨版本偏移兼容。
   3. **维护者审核要求**：项目维护者在评审新机型适配或日常维护 PR 时，**不要求**贡献者实现跨原厂固件版本的提取兼容，且**应当拒绝**未经逐版本逆向核实与真机验证的启发式跨版本动态补丁逻辑。若后续确需升级某机型的锁定基线版本，必须通过专门的基线迁移 PR 重新逆向核验全部偏移、`.reloc` 表、补丁后 SHA-256、`DXE.inc` 及实机运行状态。
 - **本地未追踪编译加速中间件（`extracted/<soc>/<device>/`）**：
-  - 提取脚本可将解包并修补后的 `.efi`、`.depex`、`RawFiles` 与 `DeviceTreeBlob` 保留在本地 `extracted/<soc>/<device>/` 目录（含 `.extract_stamp.json` 校验戳，配合 `--skip-if-cached` 跳过重复提取，并由 `scripts/build.sh` 在编译同步阶段自动叠加至 `$WORK_DIR`）。该目录仅作为本地加速编译中间件，已在 `.gitignore` 中忽略，**严禁**纳入 Git 追踪或提交。
+  - 提取脚本可将解包并修补后的 `.efi`、`.depex`、`RawFiles` 与 `DeviceTreeBlob` 保留在本地 `extracted/<soc>/<device>/` 目录（含 `.extract_stamp.json` 校验戳，配合 `--skip-if-cached` 跳过重复提取，并由 `scripts/build_device.sh` 在编译同步阶段自动叠加至 `$WORK_DIR`）。该目录仅作为本地加速编译中间件，已在 `.gitignore` 中忽略，**严禁**纳入 Git 追踪或提交。
 - **拒绝旧式闭源提交**：任何包含特定机型 `Binaries/`、`DeviceTreeBlob/Android/`、闭源 `DSDT.aml`、`partition_table/*.bin` 或其他原厂提取二进制的 PR 将被直接退回，请改按上述“声明式设备配置 + `src_overlay` 设备覆盖层 + 对应固件版本（由 `scripts/extract_dxe.py` 统一提取校验）”方式重新提交。
 
 ### 2.2 严禁提交的内容
@@ -74,8 +74,8 @@
    - 未经针对目标固件版本逆向验证前，严禁跨版本直接套用或由脚本启发式猜测 PMIC / SPMI / 电量计 / 充电驱动的二进制补丁偏移（提取流程必须锁定单一基线版本并强校验补丁后 SHA-256）；
    - 若新增或修改 Fastboot 写操作，必须遵循分级安全门控规范。
 5. **必须通过本地编译与自动化校验**：
-   - 固件改动：运行 `bash scripts/build.sh --device <soc>/<device> --clean`（首次或改核心配置时）并执行 `python3 scripts/verify_rebuilt_images.py --device-spec <soc>/<device>`，确认输出 `ALL VERIFICATION CHECKS PASSED.`；
-   - Android OTA Bridge / WebUI 改动：运行 `bash android_ota/build_module.sh`，确认所有单测、WebUI i18n 1:1 键校验、防回流检查与零 `system/` 检查全部通过。
+   - 固件改动：运行 `bash scripts/build.sh --target <soc>/<device> --clean`（首次或改核心配置时）并执行 `python3 scripts/verify_rebuilt_images.py --device-spec <soc>/<device>`，确认输出 `ALL VERIFICATION CHECKS PASSED.`；
+   - Android OTA Bridge / WebUI 改动：运行 `bash scripts/build.sh --target ota_module`（或直接运行 `bash android_ota/build_module.sh`），确认所有单测、WebUI i18n 1:1 键校验、防回流检查与零 `system/` 检查全部通过。
 6. **文档与提交历史规范**：
    - 新增设备时同步更新 [README.md](README.md) 支持设备表与 `docs/adaptation/` 文档；`docs/` 中仅对可能永久损坏设备或导致不可逆变砖的警告使用粗体；
    - 本仓库的整数版本号（`versionCode`）直接来源于线性提交计数（`git rev-list --count HEAD`），**合并 PR 时严禁使用 Squash Merge 或改写主干历史**，请保持清晰、合理的独立提交（Conventional Commits 风格，如 `feat(xiaomi-mayfly): ...`）。

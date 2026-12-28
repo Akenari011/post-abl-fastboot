@@ -85,11 +85,11 @@ python scripts\extract_dxe.py --device sm8750/lenovo-tb522 --firmware <path_to_T
 ```
 
 ```bash
-# 列出当前支持的所有设备配置档案
-bash scripts/build.sh --list-devices
+# 列出当前支持的所有构建目标
+bash scripts/build.sh --list-targets
 
 # 构建联想 TB522FU（或替换为新添加的 <soc>/<device>）
-bash scripts/build.sh --device sm8750/lenovo-tb522 --clean
+bash scripts/build.sh --target sm8750/lenovo-tb522 --clean
 ```
 
 在 Windows 端运行配置驱动校验：

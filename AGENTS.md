@@ -45,22 +45,28 @@
    wsl -d Ubuntu-22.04 -e bash <WSL_REPO_ROOT>/scripts/setup_wsl_env.sh
    ```
 
-2. **固件构建（仅交付 BootImg v4 格式镜像）**
+2. **固件与模块统一构建（派发器 `scripts/build.sh`）**
 
    ```bash
-   # 查看已配置设备
-   wsl -d Ubuntu-22.04 -e bash <WSL_REPO_ROOT>/scripts/build.sh --list-devices
-   # 日常增量编译（同包切换不同设备时自动清理 Build/<Pkg>）
-   wsl -d Ubuntu-22.04 -e bash <WSL_REPO_ROOT>/scripts/build.sh --device sm8750/lenovo-tb522 --incremental
+   # 查看全部可用目标（各设备档案、ota_module、all_devices、all）
+   wsl -d Ubuntu-22.04 -e bash <WSL_REPO_ROOT>/scripts/build.sh --list-targets
+   # 预览解析后的目标顺序与构建方式（不执行构建）
+   wsl -d Ubuntu-22.04 -e bash <WSL_REPO_ROOT>/scripts/build.sh --target all --incremental --dry-run
+   # 日常增量编译单设备（同包切换不同设备时自动清理 Build/<Pkg>）
+   wsl -d Ubuntu-22.04 -e bash <WSL_REPO_ROOT>/scripts/build.sh --target sm8750/lenovo-tb522 --incremental
    # 阶段性交付、新增设备或修改核心头文件 / .dsc / .fdf / .dec 后必须干净编译
-   wsl -d Ubuntu-22.04 -e bash <WSL_REPO_ROOT>/scripts/build.sh --device sm8750/lenovo-tb522 --clean
+   wsl -d Ubuntu-22.04 -e bash <WSL_REPO_ROOT>/scripts/build.sh --target sm8750/lenovo-tb522 --clean
+   # 一次串行构建全部设备（或 --target all 同时包含 ota_module；可叠加 --quiet / --ignore-errors）
+   wsl -d Ubuntu-22.04 -e bash <WSL_REPO_ROOT>/scripts/build.sh --target all_devices --clean --quiet
    ```
 
-   默认输出位于 `output/target/product/sm8750/lenovo-tb522/nosb_debug/images/uefi_tb522_nosb_v4.img`（伴随中间件在同级 `intermediates/`，`build.sh` 各阶段明细见 [docs/build-and-flashing.md](docs/build-and-flashing.md)）。
+   默认输出位于 `output/target/product/sm8750/lenovo-tb522/nosb_debug/images/uefi_tb522_nosb_v4.img`（伴随中间件在同级 `intermediates/`，各目标日志保存在 `output/logs/`；`build.sh` 派发规则与 `build_device.sh` 各阶段明细见 [docs/build-and-flashing.md](docs/build-and-flashing.md)）。
 
 3. **仅构建 Android OTA Bridge / WebUI**
 
    ```bash
+   wsl -d Ubuntu-22.04 -e bash <WSL_REPO_ROOT>/scripts/build.sh --target ota_module
+   # 或直接调用底层模块脚本：
    wsl -d Ubuntu-22.04 -e bash <WSL_REPO_ROOT>/android_ota/build_module.sh
    ```
 
@@ -100,7 +106,7 @@
 | 触发场景 | 必读/参考文档 |
 | --- | --- |
 | 修改 `android_ota/`、`module_template/webroot/` 或 `pabld*.c` | [docs/android_ota/android-ota-bridge.md](docs/android_ota/android-ota-bridge.md)（含 WebUI i18n 1:1 硬门禁、`shQuote()`、零 `system/`、防回流检查与单测步骤；子命令参数见 [docs/android_ota/pabld-cli.md](docs/android_ota/pabld-cli.md)） |
-| 查阅 `build.sh` `[0/6]~[8/8]` 阶段、自动生成头文件、刷入、GPT4 或 CI 细节 | [docs/build-and-flashing.md](docs/build-and-flashing.md) |
+| 查阅 `build.sh` 派发规则、`build_device.sh` `[0/6]~[7/7]` 阶段、自动生成头文件、刷入、GPT4 或 CI 细节 | [docs/build-and-flashing.md](docs/build-and-flashing.md) |
 | 修改 Fastboot UI / i18n / 开机叠加提示并需宿主机预览截图 | [docs/fastboot-ui-simulator.md](docs/fastboot-ui-simulator.md)（模拟器前端 `tools/fastboot_ui_sim/web/index.html` 不进 `$WORK_DIR` 也不打包进模块 ZIP） |
 
 ## 4. 文档维护规范

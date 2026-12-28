@@ -348,10 +348,9 @@ jobs:
       - name: Clean build ${{ matrix.target.spec }} image
         env:
           CLEAN_BUILD: "1"
-          BUILD_MODULE: "0"
           GENERATE_UPDATE_JSON: "0"
           EXPORT_PATCH: "0"
-        run: bash scripts/build.sh --device "${{ matrix.target.spec }}" --clean
+        run: bash scripts/build.sh --target "${{ matrix.target.spec }}" --clean
 
       - name: Verify rebuilt image (${{ matrix.target.spec }})
         run: python3 scripts/verify_rebuilt_images.py --device-spec "${{ matrix.target.spec }}"
@@ -467,7 +466,7 @@ jobs:
 
       - name: Build module & run host tests
         run: |
-          bash android_ota/build_module.sh
+          bash scripts/build.sh --target ota_module
           test -f output/target/common/pabl_ota_bridge.zip
 
       - name: Upload Android OTA Bridge module ZIP

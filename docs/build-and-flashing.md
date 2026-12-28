@@ -26,8 +26,8 @@
 │   ├── init_mu_submodules.sh     # 浅克隆锁定提交的 mu_aloha_platforms 与 15 个必需子模块（跳过冗余嵌套历史）
 │   ├── requirements.lock.txt     # 锁定的 Python 3.11 依赖版本清单
 │   ├── device_config.py          # 解析并导出 config/devices/<soc>/<device>.json 配置
-│   ├── build.sh                  # 统一多硅片/多机型构建入口（同步 src_overlay、BootShim、镜像打包、模块与 update.json）
-│   ├── build_pakala.sh           # 向后兼容包装脚本（调用 build.sh）
+│   ├── build.sh                  # 统一构建派发器（解析目标列表、校验冲突、串行调度设备与 OTA 模块、日志留存）
+│   ├── build_device.sh           # 单设备固件构建脚本（同步 src_overlay、BootShim、镜像打包与 update.json）
 │   ├── generate_update_json.py   # 读取 VERSION、提交计数与镜像 SHA-256 生成 update.json
 │   ├── package_release.py        # 按设备配置整理 dist 发布目录并打包 _intermediates.zip
 │   ├── gpt_tool.py               # LUN4 GPT4 解析、CRC32 校验修复、差异比对与零空洞更名（noavb-rename / restore）工具
@@ -49,6 +49,8 @@
 
 ```text
 output/
+├── logs/
+│   └── <run_id>/                            # build.sh 每次派发的各目标完整构建日志
 ├── target/
 │   ├── common/
 │   │   └── pabl_ota_bridge.zip
@@ -65,51 +67,61 @@ output/
     └── <soc>/<device>/                      # 执行 package_release.py 后生成的精简发布包
 ```
 
-可通过 `scripts/build.sh --device <soc>/<device>` 指定 `config/devices/<soc>/<device>.json` 中的任意设备配置（兼容包装脚本 `scripts/build_pakala.sh` 以及 `BUILD_SOC`、`TARGET_DEVICE`、`BUILD_TARGET`、`BUILD_FLAVOR`、`BUILD_VARIANT`、`BUILD_MODULE`、`GENERATE_UPDATE_JSON` 等原有环境变量）：
+统一构建入口 `scripts/build.sh` 为构建派发器，通过逗号分隔的 `--target <t1,t2,...>` 串行调度具体目标，底层分别调用 `scripts/build_device.sh --device <soc>/<device>`（设备固件）与 `android_ota/build_module.sh`（OTA 模块）：
+
+- 支持的目标：具体设备 `<soc>/<device>`、`ota_module`、`all_devices`（全部已建档设备）与 `all`（全部设备 + `ota_module`）。未传入目标或目标列表为空时仅显示帮助信息，不会自动触发全量构建。
+- 冲突校验与执行顺序：`all` 与任意其他目标同时出现或 `all_devices` 与具体设备同时出现时直接返回退出码 1 并提示冲突；实际构建始终先串行构建设备固件，最后构建 `ota_module`（`ota_module` 固定执行全量干净构建）。
+- 常用参数：`--clean`（默认）/ `--incremental`（仅作用于设备目标，`ota_module` 始终为 `CLEAN`）、`--dry-run`（展平 `all` / `all_devices` 并以极简对齐表格预览执行计划）、`--quiet`（抑制内部编译日志上屏，完整历程写入 `output/logs/<run_id>/`，仅在非零退出时输出尾部日志与日志路径）、`--fail-fast`（默认，遇错即停）/ `--ignore-errors`（编完全部目标后汇总失败项并以退出码 1 结束）、`--list-targets` 与 `-h` / `--help`。
+- 如需绕过派发器直接调试单机固件，亦可直接调用 `scripts/build_device.sh --device <soc>/<device> [--clean | --incremental]`（保留 `BUILD_SOC`、`TARGET_DEVICE`、`BUILD_TARGET`、`BUILD_FLAVOR`、`BUILD_VARIANT`、`GENERATE_UPDATE_JSON`、`EXPORT_PATCH` 等环境变量）。
 
 ```bash
 # 1. 首次初始化 WSL2 构建环境（克隆 mu_aloha_platforms、安装 Python 3.11 依赖与 nuget）
 bash scripts/setup_wsl_env.sh
 
-# 2. 查看已配置的设备清单
-bash scripts/build.sh --list-devices
+# 2. 查看全部可用构建目标
+bash scripts/build.sh --list-targets
 
-# 3. 提取锁定基线原厂 DXE 缓存中间件并全量干净构建指定设备（默认 sm8750/lenovo-tb522）
+# 3. 预览解析后的构建计划（不实际编译）
+bash scripts/build.sh --target all --incremental --dry-run
+
+# 4. 提取锁定基线原厂 DXE 缓存中间件并干净构建指定设备（可选逗号追加 ota_module）
 python3 scripts/extract_dxe.py --device sm8750/lenovo-tb522 --firmware <path_to_TB522_Readback_or_ROM> --skip-if-cached
-bash scripts/build.sh --device sm8750/lenovo-tb522 --clean
-# 或继续使用兼容包装脚本：
-bash scripts/build_pakala.sh
+bash scripts/build.sh --target sm8750/lenovo-tb522 --clean
+# 一次串行构建全部设备固件与 OTA 模块（静默模式，完整日志写入 output/logs/）：
+bash scripts/build.sh --target all --clean --quiet
+# 仅构建 Android OTA Bridge 模块：
+bash scripts/build.sh --target ota_module
 
 # 日常增量开发编译可使用（切换同包下的不同设备时会自动清理 Build/<Pkg> 缓存）：
-bash scripts/build.sh --device sm8750/lenovo-tb522 --incremental
+bash scripts/build.sh --target sm8750/lenovo-tb522 --incremental
 
-# 4. 校验生成的镜像、OEM 能力边界与硬件补丁（需确认输出 ALL VERIFICATION CHECKS PASSED.）
+# 5. 校验生成的镜像、OEM 能力边界与硬件补丁（需确认输出 ALL VERIFICATION CHECKS PASSED.）
 python3 scripts/verify_rebuilt_images.py
 python3 scripts/verify_rebuilt_images.py --device-spec sm8750/lenovo-tb522
 python3 scripts/verify_rebuilt_images.py --all-built
 
-# 5. 可选：按设备配置归档产物到 output/dist/<soc>/<device>/
+# 6. 可选：按设备配置归档产物到 output/dist/<soc>/<device>/
 python3 scripts/package_release.py --device-spec sm8750/lenovo-tb522 --generate-update-json
 ```
 
 在 Windows 侧亦可直接调用 WSL2 触发构建、校验与打包：
 
 ```powershell
-wsl -d Ubuntu-22.04 -e bash <WSL_REPO_ROOT>/scripts/build.sh --device sm8750/lenovo-tb522 --clean
+wsl -d Ubuntu-22.04 -e bash <WSL_REPO_ROOT>/scripts/build.sh --target sm8750/lenovo-tb522 --clean
 python scripts/verify_rebuilt_images.py --all-built
 python scripts/package_release.py --device-spec sm8750/lenovo-tb522 --generate-update-json
 ```
 
-### 编译期自动生成的中间源码与 `build.sh` 流水线阶段
+### 编译期自动生成的中间源码与 `build_device.sh` 流水线阶段
 
-每次构建都会从仓库 `src_overlay/` 覆盖同步到 WSL2 ext4 工作区 `$WORK_DIR/mu_aloha_platforms/`：
+每次设备固件构建均由 `scripts/build_device.sh`（通过 `scripts/build.sh --target ...` 派发或直接调用）从仓库 `src_overlay/` 覆盖同步到 WSL2 ext4 工作区 `$WORK_DIR/mu_aloha_platforms/`：
 
 - `src_overlay/Platforms/QcomModulePkg/`：先以 `$WORK_DIR/clo_abl_edk2/QcomModulePkg/` 为 CLO 基线并恢复 `$WORK_DIR/mu_libufdt`，再用 `src_overlay/Platforms/QcomModulePkg/` 覆盖。
 - `src_overlay/Silicon/QC/Sm8750/`：`--clean` 时按设备 JSON 的 `silicon_seed_from`（如 `Silicon/QC/Sm8850/QcomPkg`）播种后再覆盖。
-- `src_overlay/patches/` 例外：已加入 `.gitignore` 并在同步时被 `--exclude=patches` 排除；`scripts/build.sh` 步骤 `[2/6]` 默认跳过导出（`EXPORT_PATCH=0`），仅在手动指定 `EXPORT_PATCH=1` 时对比 `$WORK_DIR/clo_abl_edk2/QcomModulePkg` 与 `$WORK_DIR/mu_aloha_platforms/Platforms/QcomModulePkg` 反向导出至 `src_overlay/patches/qcom_fastboot_esp_menu.patch`。
-- `extracted/<soc>/<device>/` 本地未追踪提取缓存（可选）：已加入 `.gitignore`。当通过统一提取脚本 `scripts/extract_dxe.py --device <soc>/<device>`（支持传入原厂 `.tgz`/`.zip` 线刷包、远程 HTTP(S) 或本地 Android A/B OTA `payload.bin` 卡刷包、9008 分区读回目录或通过 `--export-seed` 导出的最小未打补丁种子包，并配合 `--skip-if-cached`）按锁定基线生成本地 DXE 与 Android 设备树缓存中间件后，`scripts/build.sh` 步骤 `[1/6]` 会在同步 `src_overlay/` 之后自动将其叠加至 `$WORK_DIR/mu_aloha_platforms/Platforms/<Pkg>/Device/<device>/`（排除 `.extract_stamp.json` 等元数据），从而跳过重复提取以加速编译。当需要从限速 CDN 托管的全量卡刷包（`ota_full-*.zip`）流式提取镜像或直接喂给种子生成器时，亦可使用 `scripts/payload_extract.py`（默认启用并发分块 HTTP Range 与稀疏 `vendor_boot` DTB 读取，仅拉取数 MiB 即可完成种子输入提取与 SHA-256 校验）。
+- `src_overlay/patches/` 例外：已加入 `.gitignore` 并在同步时被 `--exclude=patches` 排除；`scripts/build_device.sh` 步骤 `[2/6]` 默认跳过导出（`EXPORT_PATCH=0`），仅在手动指定 `EXPORT_PATCH=1` 时对比 `$WORK_DIR/clo_abl_edk2/QcomModulePkg` 与 `$WORK_DIR/mu_aloha_platforms/Platforms/QcomModulePkg` 反向导出至 `src_overlay/patches/qcom_fastboot_esp_menu.patch`。
+- `extracted/<soc>/<device>/` 本地未追踪提取缓存（可选）：已加入 `.gitignore`。当通过统一提取脚本 `scripts/extract_dxe.py --device <soc>/<device>`（支持传入原厂 `.tgz`/`.zip` 线刷包、远程 HTTP(S) 或本地 Android A/B OTA `payload.bin` 卡刷包、9008 分区读回目录或通过 `--export-seed` 导出的最小未打补丁种子包，并配合 `--skip-if-cached`）按锁定基线生成本地 DXE 与 Android 设备树缓存中间件后，`scripts/build_device.sh` 步骤 `[1/6]` 会在同步 `src_overlay/` 之后自动将其叠加至 `$WORK_DIR/mu_aloha_platforms/Platforms/<Pkg>/Device/<device>/`（排除 `.extract_stamp.json` 等元数据），从而跳过重复提取以加速编译。当需要从限速 CDN 托管的全量卡刷包（`ota_full-*.zip`）流式提取镜像或直接喂给种子生成器时，亦可使用 `scripts/payload_extract.py`（默认启用并发分块 HTTP Range 与稀疏 `vendor_boot` DTB 读取，仅拉取数 MiB 即可完成种子输入提取与 SHA-256 校验）。
 
-以下中间源码在编译期由 `scripts/build.sh` 自动生成，请勿手改。除 `PablI18nIds.h` / `PablI18nData.h` 外，其余均直接写入 `$WORK_DIR` 且不回写 `src_overlay/`（已在 `.gitignore` 中忽略）：
+以下中间源码在编译期由 `scripts/build_device.sh` 自动生成，请勿手改。除 `PablI18nIds.h` / `PablI18nData.h` 外，其余均直接写入 `$WORK_DIR` 且不回写 `src_overlay/`（已在 `.gitignore` 中忽略）：
 
 | 阶段 | 输入 / 生成脚本 | 产物与去向 |
 | --- | --- | --- |
@@ -122,8 +134,9 @@ python scripts/package_release.py --device-spec sm8750/lenovo-tb522 --generate-u
 | `[1/6]` | — | 同步 `src_overlay/`（及可选的本地 `extracted/<soc>/<device>/` 提取缓存）并将上述临时头文件写入 `$WORK_DIR` |
 | `[2/6]` | — | 可选导出 `qcom_fastboot_esp_menu.patch`（默认跳过，`EXPORT_PATCH=1` 启用） |
 | `[3/6]`~`[6/6]` | — | 子模块 / BaseTools / BootShim / Stuart 编译并打包 BootImg v4 镜像回写 `output/target/product/<soc>/<device>/<variant>/{images,intermediates}/` |
-| `[7/7]` | — | 检测到 NDK 时自动构建 `android_ota` 模块至 `output/target/common/pabl_ota_bridge.zip`（可用 `BUILD_MODULE=0` 跳过） |
-| `[8/8]` | — | 按设备配置生成 `update.json` |
+| `[7/7]` | — | 按设备配置生成 `update.json` |
+
+`ota_module` 目标由 `scripts/build.sh` 独立派发至 `android_ota/build_module.sh` 执行全量编译、主机单元测试并同步产物至 `output/target/common/pabl_ota_bridge.zip`。
 
 ## 3. 刷入与测试
 

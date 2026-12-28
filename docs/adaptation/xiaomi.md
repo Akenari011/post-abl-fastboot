@@ -219,16 +219,16 @@ python scripts\extract_dxe.py --device sm8750/xiaomi-dada --firmware https://cdn
 
 ```bash
 # Xiaomi 15 Pro (haotian)
-bash scripts/build.sh --device sm8750/xiaomi-haotian
+bash scripts/build.sh --target sm8750/xiaomi-haotian
 
 # Xiaomi 15 (dada)
-bash scripts/build.sh --device sm8750/xiaomi-dada
+bash scripts/build.sh --target sm8750/xiaomi-dada
 
 # Redmi K90 Ultra (warsaw)
-bash scripts/build.sh --device sm8750/xiaomi-warsaw
+bash scripts/build.sh --target sm8750/xiaomi-warsaw
 
 # Xiaomi 12S (mayfly)
-bash scripts/build.sh --device sm8475/xiaomi-mayfly
+bash scripts/build.sh --target sm8475/xiaomi-mayfly
 ```
 
 ```powershell
@@ -344,7 +344,7 @@ python scripts\extract_dxe.py --device sm8735/xiaomi-onyx --firmware <path_to_on
 ```
 
 ```bash
-bash scripts/build.sh --device sm8735/xiaomi-onyx
+bash scripts/build.sh --target sm8735/xiaomi-onyx
 ```
 
 ```powershell
@@ -435,7 +435,7 @@ python scripts\extract_dxe.py --device sm8475/xiaomi-mayfly --firmware <path_to_
 ```
 
 ```bash
-bash scripts/build.sh --device sm8475/xiaomi-mayfly --clean
+bash scripts/build.sh --target sm8475/xiaomi-mayfly --clean
 ```
 
 ```powershell

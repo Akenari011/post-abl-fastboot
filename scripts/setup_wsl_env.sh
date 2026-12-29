@@ -6,6 +6,8 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 WORK="${WORK_DIR:-$HOME/edkii_tb522_work}"
 export TMPDIR="${TMPDIR:-/tmp}"
 export NUGET_PACKAGES="${WORK}/.nuget/packages"
+export PYTHONNOUSERSITE=1
+export PIP_USER=0
 mkdir -p "${WORK}" "${WORK}/bin" "${NUGET_PACKAGES}"
 
 PYTHON_BIN="${PYTHON_BIN:-python3.11}"
@@ -56,8 +58,12 @@ EOF
 chmod +x "${WORK}/bin/nuget"
 export PATH="${WORK}/bin:${PATH}"
 
-# 2. Provision clean Python 3.11 venv
+# 2. Provision clean Python 3.11 venv (isolated from system & ~/.local user-site)
 if [ ! -f "${WORK}/venv/.ok" ] || ! "${WORK}/venv/bin/python3" --version >/dev/null 2>&1; then
+  if ! command -v "${PYTHON_BIN}" >/dev/null 2>&1; then
+    echo "ERROR: Required Python interpreter '${PYTHON_BIN}' not found in PATH." >&2
+    exit 1
+  fi
   rm -rf "${WORK}/venv"
   if "${PYTHON_BIN}" -m venv "${WORK}/venv" 2>/dev/null; then
     echo "Created ${PYTHON_BIN} venv with ensurepip"
@@ -74,6 +80,10 @@ set +u
 # shellcheck disable=SC1091
 source "${WORK}/venv/bin/activate"
 set -u
+if [ "$(python3 -c 'import site, sys; print(sys.prefix == sys.base_prefix or site.ENABLE_USER_SITE)')" != "False" ]; then
+  echo "ERROR: Activated Python is not isolated from user/system site-packages: $(which python3)" >&2
+  exit 1
+fi
 echo "Using python: $(which python3) ($(python3 --version))"
 echo "Using pip: $(which pip)"
 

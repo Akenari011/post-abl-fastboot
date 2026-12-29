@@ -212,6 +212,8 @@ jobs:
     if: needs.prepare.outputs.has_targets == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      PYTHONNOUSERSITE: "1"
     permissions:
       contents: read
     strategy:
@@ -341,7 +343,7 @@ jobs:
             exit 1
           fi
           test -s "${SEED_PATH}"
-          python3 scripts/extract_dxe.py \
+          "${WORK_DIR}/venv/bin/python3" scripts/extract_dxe.py \
             --device "${{ matrix.target.spec }}" \
             --firmware "${SEED_PATH}"
 

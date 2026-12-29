@@ -7,6 +7,30 @@ window.PablI18n.register("en", {
   "header.langLabel": "Language:",
   "header.langAria": "Select display language",
 
+  "theme.label": "Theme:",
+  "theme.aria": "Select UI theme",
+  "theme.miuix": "Miuix",
+  "theme.console": "Console",
+  "theme.colorModeLabel": "Color Mode",
+  "theme.colorSystem": "Follow System",
+  "theme.colorLight": "Light",
+  "theme.colorDark": "Dark",
+
+  "nav.home": "Home",
+  "nav.update": "Update",
+  "nav.settings": "OTA",
+  "nav.plugins": "Plugins",
+  "nav.diag": "Status",
+
+  "home.moreInfo": "More Info",
+  "home.showLess": "Show Less",
+  "home.heroOk": "PABL-FB Active",
+  "home.heroNoPabl": "PABL-FB Inactive",
+  "home.heroNoKsu": "Preview Mode",
+  "home.heroVbhWarn": "VBHash Needs Repair",
+
+  "settings.appearanceTitle": "Appearance & Language",
+
   "banner.ksuNoRestoreNeeded": "Tip: Before installing a system update (OTA), you do not need to click \"Restore Images / Uninstall\" in KernelSU Manager. This module automatically prepares a clean stock backup for updates and keeps Root after updating.",
   "banner.dismissBtn": "Dismiss",
 

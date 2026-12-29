@@ -119,9 +119,9 @@ bash android_ota/build_module.sh
 - 状态与镜像：`/data/adb/pabl_ota/work/noavb_vbh.bin`、`/data/adb/pabl_ota/last_migration.txt`、`/data/adb/pabl_ota/last_error.txt`。
 - 全量子命令与参数见 [pabld 命令手册](pabld-cli.md)。
 
-## 自更新与极简 WebUI
+## 自更新与双主题 WebUI（Miuix / Console）
 
-模块通过 `module.prop` 的 `updateJson` 对接多设备清单 `update.json`（`schemaVersion: 2`，支持 `devices` 与 `aliases`，由 `scripts/generate_update_json.py` 生成；`versionCode` 取自 `git rev-list --count HEAD`，版本名取自根目录 `VERSION`）。内置零依赖单页 WebUI 位于 `android_ota/module_template/webroot/`：
+模块通过 `module.prop` 的 `updateJson` 对接多设备清单 `update.json`（`schemaVersion: 2`，支持 `devices` 与 `aliases`，由 `scripts/generate_update_json.py` 生成；`versionCode` 取自 `git rev-list --count HEAD`，版本名取自根目录 `VERSION`）。内置单页 WebUI 位于 `android_ota/module_template/webroot/`，支持 Miuix（基于 Vue 3 + `miuix-vue` 标准组件的五页底部导航布局，支持跟随系统/浅色/深色色彩模式）与经典 Console（轻量等宽控制台布局）两种主题无缝互切并持久化至 `localStorage`（Miuix 主题在旧版 WebView 加载异常时自动回退至 Console）：
 
 - 展示模块/固件版本、`Primary Boot OS` 与 `misc+0x2000` 更新提示；提供一键 `Reboot to PABL-FB`（写入 `misc+0x1000` 一次性标志并重启）。
 - 支持多语言切换（`i18n.js` 按需加载 `locales/en.js` 与 `locales/zh-CN.js`），启动时经 `pabld webui-init --json` 合并获取状态与配置。
@@ -132,11 +132,14 @@ bash android_ota/build_module.sh
 
 ## WebUI 维护流程与构建门禁
 
-文件位置：`android_ota/module_template/webroot/{index.html,i18n.js,logo.svg,locales/en.js,locales/zh-CN.js}`（不进入 WSL2 `$WORK_DIR`，由 `build_module.sh` 原地打包）。注意宿主机 Fastboot 预览器 `tools/fastboot_ui_sim/web/index.html` 与模块 WebUI 完全独立。
+文件位置：
+
+- 打包目录：`android_ota/module_template/webroot/{index.html,i18n.js,logo.svg,locales/en.js,locales/zh-CN.js,miuix/miuix-ui.js,miuix/miuix-ui.css}`（不进入 WSL2 `$WORK_DIR`，由 `build_module.sh` 原地打包）。
+- Miuix Vue 源码：`android_ota/webui_src/`（基于 Vue 3 + `miuix-vue` + Vite）；修改 `android_ota/webui_src/src/` 后需在该目录执行 `npm run build` 重新生成 `webroot/miuix/miuix-ui.{js,css}`，再运行 `build_module.sh` 打包模块。注意宿主机 Fastboot 预览器 `tools/fastboot_ui_sim/web/index.html` 与模块 WebUI 完全独立。
 
 必须遵守的硬门禁：
 
-- i18n 1:1 对齐：`index.html` 引用的全部键（及 `page.title`）必须在 `locales/en.js` 与 `locales/zh-CN.js` 同时定义且无死键，对象字面量须为严格合法 JSON。
+- i18n 1:1 对齐：`index.html` 与 `android_ota/webui_src/src/` 引用的全部键（及 `page.title`）必须在 `locales/en.js` 与 `locales/zh-CN.js` 同时定义且无死键，对象字面量须为严格合法 JSON。
 - Shell 安全与零残留：传给 `ksu.exec()` 的任何路径或用户输入必须经过 `shQuote()` 转义；严禁添加 `system/` 目录或恢复 `action.sh`。
-- 兼容与防回流：保留 `build_module.sh` 中对已移除旧接口的防回流校验，在线刷入须保留设备匹配与 SHA-256 强制门禁，新增 `pabld` 子命令能力时兼顾旧版回退路径。
+- 兼容与防回流：保留 `build_module.sh` 中对已移除旧接口的防回流校验与双主题桥接检查，在线刷入须保留设备匹配与 SHA-256 强制门禁，新增 `pabld` 子命令能力时兼顾旧版回退路径。
 - 验证与交付：所有改动保持纯 LF（`\n`）；同步更新 `test_pabld_*.c` 或内嵌断言后，在 WSL2 执行 `bash <WSL_REPO_ROOT>/android_ota/build_module.sh`，确认单测、`i18n_parity` 与 zero `system/` ZIP 校验通过，随后在 Windows 侧提交 Git。

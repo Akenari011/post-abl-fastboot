@@ -7,6 +7,30 @@ window.PablI18n.register("zh-CN", {
   "header.langLabel": "语言：",
   "header.langAria": "选择显示语言",
 
+  "theme.label": "主题：",
+  "theme.aria": "选择界面主题",
+  "theme.miuix": "Miuix",
+  "theme.console": "经典控制台",
+  "theme.colorModeLabel": "色彩模式",
+  "theme.colorSystem": "跟随系统",
+  "theme.colorLight": "浅色",
+  "theme.colorDark": "深色",
+
+  "nav.home": "主页",
+  "nav.update": "更新",
+  "nav.settings": "OTA 设置",
+  "nav.plugins": "插件",
+  "nav.diag": "诊断",
+
+  "home.moreInfo": "更多信息",
+  "home.showLess": "收起",
+  "home.heroOk": "PABL-FB 运行正常",
+  "home.heroNoPabl": "当前槽位未安装",
+  "home.heroNoKsu": "预览模式",
+  "home.heroVbhWarn": "VBHash 待修复",
+
+  "settings.appearanceTitle": "外观与语言",
+
   "banner.ksuNoRestoreNeeded": "提示：安装系统 OTA 前无需在 KernelSU 管理器中点击“恢复原厂镜像 / 卸载”。本模块会自动准备好更新所需的原厂备份，并在更新后自动保留 Root。",
   "banner.dismissBtn": "不再提示",
 

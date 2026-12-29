@@ -1805,8 +1805,15 @@ for required_tok in ("fetch-url", "extractGithubProxyPrefix", "ksuSpawn", "runPa
     assert required_tok in html, f"Required token missing in index.html: {required_tok}"
 
 used_keys = set(re.findall(r'data-i18n(?:-[a-z-]+)?="([^"]+)"', html))
-used_keys |= set(re.findall(r'\bt\(\s*"([^"]+)"', html))
-used_keys |= set(re.findall(r'\bsetMsgKey\(\s*"([^"]+)"', html))
+used_keys |= set(re.findall(r'\bt\(\s*["\']([^"\']+)["\']', html))
+used_keys |= set(re.findall(r'\bsetMsgKey\(\s*["\']([^"\']+)["\']', html))
+webui_src_dir = os.path.join(script_dir, "webui_src", "src")
+assert os.path.isdir(webui_src_dir), f"Missing Vue WebUI source directory: {webui_src_dir}"
+for wroot, _, wfiles in os.walk(webui_src_dir):
+    for wf in wfiles:
+        if wf.endswith((".vue", ".js", ".ts")):
+            wtxt = open(os.path.join(wroot, wf), encoding="utf-8").read()
+            used_keys |= set(re.findall(r'\bt\(\s*["\']([^"\']+)["\']', wtxt))
 used_keys.add("page.title")  # referenced inside i18n.js
 missing_en = used_keys - set(en.keys())
 missing_zh = used_keys - set(zh.keys())
@@ -1818,6 +1825,11 @@ assert not missing_en and not missing_zh, (
 assert not unused_en and not unused_zh, (
     f"Unused i18n keys: en={unused_en} zh={unused_zh}"
 )
+
+assert "setUiTheme" in html and "window.PablApp" in html, "Missing Console/Miuix theme switcher bridge in index.html"
+for miuix_asset in ("miuix/miuix-ui.js", "miuix/miuix-ui.css"):
+    ma_path = os.path.join(webroot, miuix_asset)
+    assert os.path.isfile(ma_path) and os.path.getsize(ma_path) > 0, f"Missing built Miuix asset: {ma_path}"
 
 assert "gConfig.ksud_restore_init_boot" in html, "Banner must be gated on gConfig.ksud_restore_init_boot"
 m_rcs = re.search(r"function\s+renderConfigStatus\s*\([^)]*\)\s*\{([^}]*)", html)
@@ -2013,6 +2025,8 @@ with zipfile.ZipFile(out, 'r') as zf:
         'webroot/i18n.js',
         'webroot/locales/en.js',
         'webroot/locales/zh-CN.js',
+        'webroot/miuix/miuix-ui.js',
+        'webroot/miuix/miuix-ui.css',
         'LICENSE',
         'THIRD_PARTY_NOTICES.md',
     }

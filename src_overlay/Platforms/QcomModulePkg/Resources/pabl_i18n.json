@@ -658,12 +658,20 @@
     "zh": "\nPABL-FB 非商业个人使用许可协议\n"
   },
   "STR_TERMS_P1": {
-    "en": "\nThis project is completely free. Any sale, paid flashing service, or commercial pre-installation is prohibited. If you paid for this, you encountered unauthorized resale - please keep evidence and request a refund on the platform.\n",
-    "zh": "\n本项目完全免费，严禁任何形式的售卖、付费代刷或商业预装。如果你为此支付了费用，说明你遭遇了违规倒卖，建议立即保留证据向平台投诉退款。\n"
+    "en": "\nThis project is completely free for personal non-commercial use only (including genuinely unpaid help for friends/family); all commercial and profit-making activities are strictly prohibited. If you paid any fee for this, you encountered unauthorized resale - please keep order and chat evidence to report it and request a refund.\n",
+    "zh": "\n本项目完全免费，仅限个人非商业自用（含完全免费且无任何附加条件的亲友无偿互助），严禁一切商业与盈利行为。如果你为此支付了任何费用，说明你遭遇了违规盗卖，请立即保留订单与聊天记录向平台投诉并申请退款。\n"
   },
   "STR_TERMS_P2": {
-    "en": "\nPersonal non-commercial use only; redistributing prebuilt binaries is not permitted. Continuing indicates you agree to the LICENSE at your own risk; if you do not agree, choose the option below to restore stock firmware.\n",
-    "zh": "\n仅限个人非商业自用，禁止二次打包或分发预编译产物。继续使用即表示同意完整 LICENSE 条款并自担刷机风险；如不同意本许可协议，可选择不同意并进入恢复原厂模式卸载。\n"
+    "en": "\n1. No Paid Flashing or Disguised Fees: All remote or in-store paid flashing, building, porting, and support are prohibited - regardless of labels like \"labor\", \"remote\", \"tutorial\", \"group-entry\", \"cost-recovery\", or gated tips/red packets. Do not bundle this project as a \"free bonus\" or \"0-cost add-on\" in paid EDL/9008, unlock, root, unbrick, or repair orders, or disguise fees via paid cables/memberships.\n",
+    "zh": "\n1. 严禁付费代刷与变相收费：禁止一切线上远程或线下门店有偿代刷、代编译、定制适配及技术支持——无论名义为“手工费”“远程费”“教程费”“进群费”“成本分摊费”或“门槛式红包打赏”；禁止在付费 9008 授权、解锁、Root、救砖或维修订单中以“免费附赠”“0 元增值”或捆绑高价配件等方式规避限制。\n"
+  },
+  "STR_TERMS_P3": {
+    "en": "\n2. No Binary Redistribution, Tool Wrapping, or Hardware Pre-Install: Without written permission, do not repackage, mirror, or paywall/credit-gate firmware images, OTA modules, or flash packages (link directly to official releases). No commercial, paid, or ad-monetized tool/downloader may wrap or fetch this software. Do not pre-install on devices for sale/resale, or remove/alter copyright and free-use notices.\n",
+    "zh": "\n2. 严禁二传产物、工具封装与硬件预装：未经书面许可，禁止重新打包、网盘分流或设付费墙/积分墙分发固件镜像、OTA 模块或刷机包，分享推荐须直链官方仓库或 Release；禁止商业/付费/广告刷机工具封装或拉取本项目；禁止预装于待售新机、二手机或改装机，禁止删除或篡改版权与免费声明。\n"
+  },
+  "STR_TERMS_P4": {
+    "en": "\n3. Automatic Termination & Risk Assumption: Any breach of non-commercial terms terminates your license immediately without notice, and copyright holders reserve platform takedown and legal remedies. Low-level flashing risks permanent bricking, data loss, and hardware hazards. Continuing means you accept the full LICENSE at your own risk; otherwise choose Stock Restore Mode below.\n",
+    "zh": "\n3. 违约自动终止与风险自担：违反非商业与防盗卖条款将导致本许可无需通知即自动终止，版权方保留平台下架与法律追责权利。底层刷机存在永久变砖、数据丢失及硬件安全风险；继续使用即表示你同意完整 LICENSE 条款并自担全部风险，如不同意请选择下方选项进入恢复原厂模式卸载。\n"
   },
   "STR_TERMS_HINT": {
     "en": "\nUse Volume keys to select, Power key to confirm (Agree unlocks after 10s):\n",

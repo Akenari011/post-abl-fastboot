@@ -1013,7 +1013,7 @@ async function ksuRunAsync(cmd) {
 }
 
 async function runPabld(args) {
-  var cmd = "[ -x " + shQuote(PABLD_BIN) + " ] && BIN=" + shQuote(PABLD_BIN) + " || BIN=/dev/pabl_ota/pabld; exec \"$BIN\" " + args;
+  var cmd = "[ -x " + shQuote(PABLD_BIN) + " ] && BIN=" + shQuote(PABLD_BIN) + " || BIN=/dev/pabl_ota/pabld; \"$BIN\" " + args;
   var res = await ksuRunAsync(cmd);
   if (res.errno !== 0) {
     throw new Error((res.stderr || res.stdout || t("err.exitCode", { code: res.errno })).trim());
@@ -1091,7 +1091,7 @@ function ksuSpawn(command, args, opts) {
 }
 
 async function runPabldStream(args, onStdout) {
-  var cmd = "[ -x " + shQuote(PABLD_BIN) + " ] && BIN=" + shQuote(PABLD_BIN) + " || BIN=/dev/pabl_ota/pabld; exec \"$BIN\" " + args;
+  var cmd = "[ -x " + shQuote(PABLD_BIN) + " ] && BIN=" + shQuote(PABLD_BIN) + " || BIN=/dev/pabl_ota/pabld; \"$BIN\" " + args;
   var res = null;
   var streamed = false;
   if (await ensureSpawnShCSafe()) {

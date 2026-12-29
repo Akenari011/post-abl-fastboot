@@ -286,8 +286,11 @@ window.PablI18n.register("en", {
   "plugins.msgRemoved": "Plugin '{id}' removed.",
   "plugins.msgRemoveFailed": "Failed to remove plugin '{id}': {error}",
   "plugins.logInstalling": "Installing {path}...",
+  "plugins.syncingTag": "(saving...)",
   "msg.pluginToggled": "Plugin '{id}' updated.",
   "msg.pluginToggleFailed": "Failed to update plugin '{id}': {error}",
+  "msg.pluginsBatchToggled": "Updated {count} plugin(s).",
+  "msg.pluginsBatchFailed": "Failed to update plugin states: {error}",
 
   "vbh.bannerWarn": "Detected disabled boot verification or a missing VBHash digest on the active ROM (common on ported or modified ROMs, causing an all-zero attestation hash). You can rebuild it in one click in the VBHash Repair card below.",
   "vbh.bannerJumpBtn": "Go to Repair",

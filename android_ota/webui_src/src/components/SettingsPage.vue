@@ -176,7 +176,7 @@ const impPickerStatus = computed(() => {
 const vbhView = computed(() => {
   const v = props.snap.vbh;
   const diag = props.snap.vbhDiag || { text: "-", cls: "" };
-  const lock = props.snap.vbhBusy || props.snap.flashing || props.snap.rebooting;
+  const lock = props.snap.vbhBusy || props.snap.vbhChecking || props.snap.flashing || props.snap.rebooting;
   if (!v || v.unsupported) {
     return {
       diag,

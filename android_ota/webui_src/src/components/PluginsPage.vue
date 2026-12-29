@@ -5,6 +5,7 @@ import {
   MiuixButton,
   MiuixDivider,
   MiuixInput,
+  MiuixProgressIndicator,
   MiuixSmallTitle,
   MiuixSwitch,
   MiuixText
@@ -49,6 +50,19 @@ function stateText(p) {
   return t("plugins.stateLabel", { state: name + (st.message ? " - " + st.message : "") });
 }
 
+function pluginEffectiveEnabled(p) {
+  const m = props.snap.pluginPendingMap;
+  if (m && p && p.id && Object.prototype.hasOwnProperty.call(m, p.id)) {
+    return !!m[p.id].enabled;
+  }
+  return !!(p && p.enabled);
+}
+
+function pluginTogglePending(p) {
+  const m = props.snap.pluginPendingMap;
+  return !!(m && p && p.id && m[p.id] && m[p.id].pending);
+}
+
 function eventsText(p) {
   const evs = Array.isArray(p.events) ? p.events.join(", ") : "";
   return t("plugins.eventsLabel", { events: evs || "-" });
@@ -64,7 +78,17 @@ function eventsText(p) {
           {{ t("plugins.desc") }}
         </MiuixText>
         <div>
-          <MiuixButton class="pabl-btn-compact" @click="bridge.loadConfig()">
+          <MiuixButton
+            class="pabl-btn-compact"
+            :disabled="snap.configLoading || snap.pluginToggleBusy"
+            @click="bridge.loadConfig()"
+          >
+            <MiuixProgressIndicator
+              v-if="snap.configLoading"
+              type="infinite"
+              :size="14"
+              style="margin-right:6px;"
+            />
             {{ t("plugins.refreshBtn") }}
           </MiuixButton>
         </div>
@@ -84,10 +108,13 @@ function eventsText(p) {
             <div style="min-width:0;flex:1 1 auto;">
               <span class="pabl-plugin-title">{{ p.name || p.id }}</span>
               <span class="pabl-plugin-badge">{{ bridge.pluginSourceLabel(p.source) }}</span>
+              <span v-if="pluginTogglePending(p)" class="pabl-plugin-meta pabl-tone-warn" style="margin-left:6px;">
+                {{ t("plugins.syncingTag") }}
+              </span>
               <div class="pabl-plugin-meta">{{ p.id }}</div>
             </div>
             <MiuixSwitch
-              :model-value="!!p.enabled"
+              :model-value="pluginEffectiveEnabled(p)"
               @update:model-value="(val) => bridge.togglePluginEnabled(p.id, !!val)"
             />
           </div>

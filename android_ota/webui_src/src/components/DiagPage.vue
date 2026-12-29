@@ -6,6 +6,7 @@ import {
   MiuixDropdownPreference,
   MiuixButton,
   MiuixDivider,
+  MiuixProgressIndicator,
   MiuixSmallTitle
 } from "miuix-vue";
 
@@ -36,8 +37,19 @@ function onThemePick(idx) {
     <MiuixCard class="pabl-card-gap">
       <div class="pabl-card-pad" style="display:flex;flex-direction:column;gap:10px;">
         <div>
-          <MiuixButton type="primary" class="pabl-btn-compact" @click="bridge.refreshStatus()">
-            {{ t("sec5.refreshStatusBtn") }}
+          <MiuixButton
+            type="primary"
+            class="pabl-btn-compact"
+            :disabled="snap.statusLoading"
+            @click="bridge.refreshStatus()"
+          >
+            <MiuixProgressIndicator
+              v-if="snap.statusLoading"
+              type="infinite"
+              :size="16"
+              style="margin-right:6px;"
+            />
+            {{ snap.statusLoading ? t("sec5.loading") : t("sec5.refreshStatusBtn") }}
           </MiuixButton>
         </div>
         <pre class="pabl-pre">{{ snap.logs.status || t("sec5.statusPlaceholder") }}</pre>

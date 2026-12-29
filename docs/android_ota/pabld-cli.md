@@ -11,7 +11,8 @@
 | `pabld daemon [--force-reinject] [--ue-service <svc>]` | 启动守护进程；热安装时传入 `--force-reinject` 强制重新接管 `update_engine` 私有命名空间，并通过 `--ue-service` 指定探测到的服务名（`update_engine` / `update_engine_resident` / `update_engine_lazy`）。 |
 | `pabld stop-daemon [--sock <path>] [--pid-file <path>] [--timeout-ms <ms>]` | 向运行中的 `pabld` 发送 `SHUTDOWN`（不置位 `misc+0x1000` 重启标志）并校验 PID 退出，供 `hotinstall.sh` 使用。 |
 | `pabld wait-ready [--sock <path>] [--timeout-ms <ms>] [--require-hook]` | 轮询 `UE_STATUS` 直至影子设备（及可选的 `update_engine` 钩子）就绪。 |
-| `pabld reload` | 向运行中的守护进程发送 `RELOAD`，重载配置、刷新影子 loop 设备并重新接管私有命名空间。 |
+| `pabld reload [--async]` | 向运行中的守护进程发送 `RELOAD`（或 `--async` 发送非阻塞防抖合并的 `RELOAD_ASYNC`），重载配置、刷新影子 loop 设备并重新接管私有命名空间。 |
+| `pabld daemon-batch [--sock <path>] [-c <cmd>]...` | 通过单次 Unix 域套接字连接向守护进程发送 `BATCH`...`END` 批量命令（未指定 `-c` 时从 stdin 逐行读取，最多 64 条；自动合并同批内重复的 `RELOAD`/`RELOAD_ASYNC`）。 |
 | `pabld ota-check [--sock <path>] [--ue-pid <pid>] [--proc-root <dir>] [--boot-id-file <path>] [--completed-boot-id-file <path>] [--no-daemon]` | 检测是否存在进行中或待重启的 OTA；空闲返回退出码 `0`（`OK idle`），忙碌返回 `2`（`BUSY <reason>`），供 `customize.sh` 安装门禁使用。 |
 | `pabld cleanup-preinit-mounts` | 幂等清理二阶段 `mount_all` 后不再需要的预初始化回环绑定挂载并回收 `loop29`。 |
 
@@ -23,9 +24,9 @@
 | `pabld update-prop` | 立即重新计算并原子更新 `module.prop` 的动态 `description=` 行。 |
 | `pabld clear-error` | 清除持久化错误摘要 `/data/adb/pabl_ota/last_error.txt` 并刷新状态描述。 |
 | `pabld config-get [--json] [--config-file <path>]` | 读取当前策略配置、`pinned/` 与 `stock/` 状态、设备可用预设分区及 `init_boot` 只读影子状态。 |
-| `pabld config-set [--pinned-partitions <csv\|none>] [--ksud-restore-init-boot <0\|1>] [--ksud-patch-ota <0\|1>] [--ksud-kmi <auto\|kmi>] [--manifest-url <url>] [--no-reload] [--skip-part-check]` | 校验并原子写入 `config.conf`；默认自动抓取新增固定分区并通知守护进程热重载。 |
+| `pabld config-set [--pinned-partitions <csv\|none>] [--ksud-restore-init-boot <0\|1>] [--ksud-patch-ota <0\|1>] [--ksud-kmi <auto\|kmi>] [--manifest-url <url>] [--no-reload] [--sync-reload] [--skip-part-check]` | 校验并原子写入 `config.conf`；默认自动抓取新增固定分区并通知守护进程异步合并热重载（`--sync-reload` 改为同步等待）。 |
 | `pabld config-set-url <url>` | 校验并原子更新 `config.conf` 中的 `update_manifest_url`。 |
-| `pabld capture-pinned` | 从当前活动槽抓取可工作的固定启动链分区镜像存入 `/data/adb/pabl_ota/pinned/`（不触碰 `stock/`）。 |
+| `pabld capture-pinned [--force] [--reload\|--async-reload]` | 从当前活动槽抓取可工作的固定启动链分区镜像存入 `/data/adb/pabl_ota/pinned/`（不触碰 `stock/`）；可选同步或异步通知守护进程热重载。 |
 | `pabld init-baseline [--slot a\|b] [--stock-abl <p>] [--stock-xbl <p>] [--stock-boot <p>] [--stock-init-boot <p>] [--stock-recovery <p>] [--pinned-recovery <p>] [--stock-part <name> <p>] [--pinned-part <name> <p>] [--stock-is-native-noavb] [--no-capture] [--no-reload]` | 导入纯净原厂基线或第三方 `recovery` 等镜像（按分区尺寸补零对齐、执行脏基线拦截并默认热重载影子）。 |
 | `pabld restore-init-boot [--force] [--no-reload]` | 将活动槽物理 `init_boot` 拷贝至临时文件并调用 `ksud boot-restore` 无损导出原厂镜像至 `stock/slot_<active>/init_boot.img`。 |
 | `pabld verify-boot <path>` | 校验指定 `boot` 分区或镜像文件的 `TrailingBoot` 容器与哈希完整性。 |
@@ -44,7 +45,7 @@
 
 | 命令 | 用途 |
 | --- | --- |
-| `pabld webui-init [--json] [--config-file <path>] [--misc-file <path>]` | 单次合并输出 WebUI 启动所需的 `state` 与 `config` JSON 对象。 |
+| `pabld webui-init [--json] [--include-status] [--no-vbh] [--config-file <path>] [--misc-file <path>]` | 单次合并输出 WebUI 启动与刷新所需的 `capabilities`、`state`、`config`、`vbh`（及可选 `status_text`）JSON 对象。 |
 | `pabld list-dir [--json] [--all] [path]` | 单层高速列目录（在 `/data/media/0` 存在时绕过 Android FUSE 并映射回 `/storage/emulated/0/...`），默认仅返回非隐藏目录与 `.img` 文件。 |
 | `pabld fetch-url <url> <--out <path>\|--stdout> [--sha256 <64hex>] [--min-size <bytes>] [--max-size <bytes>] [--timeout <sec>] [--ca-file <path>] [--ca-dir <dir>] [--no-curl] [--json]` | 通过系统 `curl`（优先）或内置 HTTP/1.1 + `dlopen` TLS 引擎无 CORS 下载，支持重定向、代理、大小上限、SHA-256 校验与原子落盘。 |
 | `pabld stage-b64 [--target pabl\|import\|plugin] <--begin b64\|--append b64\|--begin-stdin\|--append-stdin\|--commit\|--abort>` | 将 WebUI 上传的 PABL-FB 镜像（`pabl`，上限 `0x7FF000`）、通用导入镜像（`import`，上限 128 MiB）或插件包（`plugin`，上限 32 MiB）分片暂存至 `/data/adb/pabl_ota/work/`（stdin 通道单次上限 4 MiB）。 |
@@ -66,7 +67,7 @@
 
 插件管理与短生命周期插件调用的辅助原语完整规范见 [OTA Bridge 事件总线与插件架构规范](ota-plugin-architecture.md)，主要包括：
 
-- `pabld plugins <list [--json]|install <zip_path>|remove <id>|enable <id>|disable <id>|config-get <id> [--json]|config-set <id> ...|web-read <id>|trigger <event>>`
+- `pabld plugins <list [--json]|install <zip_path>|remove <id>|enable <id>|disable <id>|batch [--enable <id>]... [--disable <id>]... [--no-reload] [--sync-reload] [--json]|config-get <id> [--json]|config-set <id> ...|web-read <id>|trigger <event>>`
 - `pabld notify`、`pabld notify-boot-completed`、`pabld report`、`pabld heartbeat`
 - `pabld shadow-add`、`pabld plugin-meta`
 - `pabld block-backup`、`pabld block-write`、`pabld block-exec-rw`

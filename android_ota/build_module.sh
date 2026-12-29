@@ -306,6 +306,7 @@ clang -O2 -Wall -Wextra -Werror -DPABL_HOST_BUILD=1 -I"$SCRIPT_DIR/src" \
     -I"$REPO_ROOT/src_overlay/Platforms/QcomModulePkg/Include" \
     "$SCRIPT_DIR/src/test_pabld_misc_cli.c" \
     "$SCRIPT_DIR/src/pabld_status_cli.c" \
+    "$SCRIPT_DIR/src/pabld_ota.c" \
     "$SCRIPT_DIR/src/pabld_plugin_cli.c" \
     "$SCRIPT_DIR/src/pabld_misc_ops.c" \
     "$SCRIPT_DIR/src/pabld_baseline.c" \
@@ -823,15 +824,20 @@ with tempfile.TemporaryDirectory() as td:
     ], capture_output=True, text=True)
     assert bad_blk.returncode != 0, "Expected /dev/block/ rejection for --stock-init-boot"
 
-    # Verify webui-init combined JSON payload
+    # Verify webui-init combined JSON payload (capabilities + state + config + vbh + optional status_text)
     misc_file = os.path.join(td, "misc.img")
     with open(misc_file, "wb") as f:
         f.write(b"\x00" * 65536)
     wi = subprocess.run([
-        pabld_host, "webui-init", "--json", "--config-file", cfg, "--misc-file", misc_file
+        pabld_host, "webui-init", "--json", "--include-status",
+        "--config-file", cfg, "--misc-file", misc_file
     ], check=True, capture_output=True, text=True)
     wi_json = json.loads(wi.stdout)
-    assert "state" in wi_json and "config" in wi_json, wi_json
+    assert "state" in wi_json and "config" in wi_json and "vbh" in wi_json, wi_json
+    assert wi_json.get("capabilities", {}).get("plugins_batch") is True, wi_json
+    assert wi_json.get("capabilities", {}).get("daemon_batch") is True, wi_json
+    assert wi_json.get("capabilities", {}).get("include_status") is True, wi_json
+    assert isinstance(wi_json.get("status_text"), str) and "Device Profile" in wi_json["status_text"], wi_json
     assert "active_slot" in wi_json["state"] and "valid" in wi_json["state"], wi_json["state"]
     assert wi_json["config"]["pinned_partitions"] == [], wi_json["config"]
     assert wi_json["config"]["ksud_kmi"] == "auto", wi_json["config"]
@@ -1419,13 +1425,59 @@ with tempfile.TemporaryDirectory() as ptd:
     assert plist2["alpha"]["state"]["status"] == "OK", plist2["alpha"]
     assert plist2["alpha"]["state"]["meta"].get("who") == "user_override", plist2["alpha"]
 
-    # Disable/enable via plugin_overrides
+    # Disable/enable via plugin_overrides + plugins batch (dedup, atomic validation, JSON output)
     subprocess.run([pabld_host, "plugins", "disable", "alpha", "--no-reload"], env=base_env, check=True, capture_output=True)
     plist3 = {p["id"]: p for p in json.loads(subprocess.run(
         [pabld_host, "plugins", "list", "--json"], env=base_env, capture_output=True, text=True, check=True
     ).stdout)}
     assert plist3["alpha"]["enabled"] is False and plist3["alpha"]["has_override"] is True, plist3["alpha"]
-    subprocess.run([pabld_host, "plugins", "enable", "alpha", "--no-reload"], env=base_env, check=True, capture_output=True)
+
+    # Invalid ID in batch must fail before modifying any plugin override
+    r_pb_bad = subprocess.run(
+        [pabld_host, "plugins", "batch", "--enable", "alpha", "--disable", "nonexistent_plug", "--no-reload", "--json"],
+        env=base_env, capture_output=True, text=True,
+    )
+    assert r_pb_bad.returncode != 0, r_pb_bad.stdout
+    plist3b = {p["id"]: p for p in json.loads(subprocess.run(
+        [pabld_host, "plugins", "list", "--json"], env=base_env, capture_output=True, text=True, check=True
+    ).stdout)}
+    assert plist3b["alpha"]["enabled"] is False, "alpha should remain unchanged after rejected batch"
+
+    # Valid batch with duplicate ID (last flag wins) + multiple plugins in one call
+    r_pb_ok = subprocess.run(
+        [pabld_host, "plugins", "batch", "--disable", "ksud_init_boot", "--disable", "alpha", "--enable", "alpha", "--no-reload", "--json"],
+        env=base_env, capture_output=True, text=True, check=True,
+    )
+    pb_j = json.loads(r_pb_ok.stdout)
+    assert pb_j["ok"] is True and len(pb_j["updated"]) == 2, pb_j
+    pb_map = {p["id"]: p for p in pb_j["plugins"]}
+    assert pb_map["alpha"]["enabled"] is True and pb_map["ksud_init_boot"]["enabled"] is False, pb_map
+    # Restore ksud_init_boot enabled for subsequent tests
+    subprocess.run([pabld_host, "plugins", "batch", "--enable", "ksud_init_boot", "--no-reload"],
+                   env=base_env, check=True, capture_output=True)
+
+    # Verify daemon-batch CLI sends single-connection BATCH..END frame
+    batch_sock = os.path.join(ptd, "batch.sock")
+    got_batch_wire = []
+    bsrv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    bsrv.bind(batch_sock)
+    bsrv.listen(2)
+    def _batch_srv():
+        c, _ = bsrv.accept()
+        data = c.recv(4096).decode("utf-8", errors="replace")
+        got_batch_wire.append(data)
+        c.sendall(b"OK BATCH 2\nOK PONG\nOK reload_queued gen=1\nEND\n")
+        c.close()
+        bsrv.close()
+    th_bs = threading.Thread(target=_batch_srv, daemon=True)
+    th_bs.start()
+    r_db = subprocess.run(
+        [pabld_host, "daemon-batch", "--sock", batch_sock, "-c", "PING", "-c", "RELOAD_ASYNC"],
+        env=base_env, capture_output=True, text=True, check=True,
+    )
+    th_bs.join(timeout=3)
+    assert got_batch_wire and got_batch_wire[0] == "BATCH\nPING\nRELOAD_ASYNC\nEND\n", got_batch_wire
+    assert "OK BATCH 2" in r_db.stdout and "OK PONG" in r_db.stdout, r_db.stdout
 
     # 2. Control FD verdicts: abort, warn+continue (allow_degrade=1 vs 0), fail_open, timeout pgid kill, shadow_add
     write_plugin(
@@ -1869,7 +1921,7 @@ assert set(en.keys()) == set(zh.keys()), (
 html = open(os.path.join(webroot, "index.html"), encoding="utf-8").read()
 for removed_tok in ("writeManualHint", "dismissHint", "clearHint", "m_code", "m_name", "resolve-local-file"):
     assert removed_tok not in html, f"Removed token still present in index.html: {removed_tok}"
-for required_tok in ("fetch-url", "extractGithubProxyPrefix", "ksuSpawn", "runPabldStream"):
+for required_tok in ("fetch-url", "extractGithubProxyPrefix", "ksuSpawn", "ksuRunAsync", "runPabldStream", "flushPluginToggleBatch", "refreshAfterMutation", "plugins\", \"batch\""):
     assert required_tok in html, f"Required token missing in index.html: {required_tok}"
 
 used_keys = set(re.findall(r'data-i18n(?:-[a-z-]+)?="([^"]+)"', html))

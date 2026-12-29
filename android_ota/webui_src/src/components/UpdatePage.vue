@@ -100,10 +100,10 @@ function toneClass(cls) {
           @update:model-value="(v) => bridge.setManifestUrl(v)"
         />
         <div class="pabl-btn-row pabl-btn-row--stretch">
-          <MiuixButton @click="bridge.saveManifestUrl()">
+          <MiuixButton :disabled="snap.updateBusy" @click="bridge.saveManifestUrl()">
             {{ t("sec2.saveUrlBtn") }}
           </MiuixButton>
-          <MiuixButton type="primary" @click="bridge.checkUpdates()">
+          <MiuixButton type="primary" :disabled="snap.updateBusy" @click="bridge.checkUpdates()">
             {{ t("sec2.checkUpdatesBtn") }}
           </MiuixButton>
         </div>

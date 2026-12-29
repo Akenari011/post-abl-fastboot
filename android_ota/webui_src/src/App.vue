@@ -57,7 +57,14 @@ function onJumpToVbh() {
   focusVbhTick.value++;
 }
 
+const topRefreshBusy = computed(() => {
+  if (activeTab.value === 3) return !!(snap.value.configLoading || snap.value.pluginToggleBusy);
+  if (activeTab.value === 4) return !!snap.value.statusLoading;
+  return !!snap.value.initLoading;
+});
+
 function onTopRefresh() {
+  if (topRefreshBusy.value) return;
   if (activeTab.value === 3) {
     props.bridge.loadConfig();
   } else if (activeTab.value === 4) {
@@ -87,7 +94,7 @@ watch(
       <MiuixTopAppBar :title="pageTitle" :large-title="pageTitle" :large="true">
         <template #actions>
           <MiuixIconButton
-            :disabled="snap.initLoading"
+            :disabled="topRefreshBusy"
             :aria-label="t('sec1.reloadBtn')"
             @click="onTopRefresh"
           >

@@ -286,8 +286,11 @@ window.PablI18n.register("zh-CN", {
   "plugins.msgRemoved": "已移除插件“{id}”。",
   "plugins.msgRemoveFailed": "移除插件“{id}”失败：{error}",
   "plugins.logInstalling": "正在安装 {path}...",
+  "plugins.syncingTag": "（保存中...）",
   "msg.pluginToggled": "插件“{id}”状态已更新。",
   "msg.pluginToggleFailed": "更新插件“{id}”失败：{error}",
+  "msg.pluginsBatchToggled": "已更新 {count} 个插件状态。",
+  "msg.pluginsBatchFailed": "更新插件状态失败：{error}",
 
   "vbh.bannerWarn": "检测到当前系统关闭了引导校验或缺少有效的 VBHash 摘要（常见于移植或自改 ROM，会导致密钥认证出现全零序列）。可在下方“VBHash 引导摘要修复”卡片中一键重建。",
   "vbh.bannerJumpBtn": "前往修复",

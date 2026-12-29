@@ -160,8 +160,8 @@
     <input id="manifest_url" type="text" style="width:100%;" value="">
   </div>
   <div class="row">
-    <button onclick="saveManifestUrl()" data-i18n="sec2.saveUrlBtn">Save URL</button>
-    <button onclick="checkUpdates()" data-i18n="sec2.checkUpdatesBtn">Check Updates</button>
+    <button id="btn_save_url" onclick="saveManifestUrl()" data-i18n="sec2.saveUrlBtn">Save URL</button>
+    <button id="btn_check_updates" onclick="checkUpdates()" data-i18n="sec2.checkUpdatesBtn">Check Updates</button>
   </div>
   <table id="upd_tbl" style="display:none;">
     <tr><th data-i18n="sec2.matchedDevice">Matched Device</th><td id="r_dev">-</td></tr>
@@ -318,7 +318,7 @@
   <h2 data-i18n="plugins.title">Plugins &amp; Event Hooks</h2>
   <div class="row" style="font-size:12px;color:#555;" data-i18n="plugins.desc">Manage built-in and custom event plugins installed in this module or user data directory.</div>
   <div class="row">
-    <button type="button" onclick="loadConfig()" data-i18n="plugins.refreshBtn">Refresh Plugins</button>
+    <button id="btn_refresh_plugins" type="button" onclick="loadConfig()" data-i18n="plugins.refreshBtn">Refresh Plugins</button>
   </div>
   <div id="plugins_list" style="margin-top:8px;">-</div>
   <div class="row sub">
@@ -339,7 +339,7 @@
 
 <div class="box">
   <h2 data-i18n="sec5.title">5. Status &amp; Diagnostics</h2>
-  <button onclick="refreshStatus()" data-i18n="sec5.refreshStatusBtn">Refresh Status</button>
+  <button id="btn_refresh_status" onclick="refreshStatus()" data-i18n="sec5.refreshStatusBtn">Refresh Status</button>
   <pre id="status_pre">(click Refresh Status)</pre>
 </div>
 
@@ -448,15 +448,29 @@ var gLicenseNotice = {
 var gState = null;
 var gConfig = null;
 var gVbh = null;
+var gPabldCaps = null;
 var gVbhBusy = false;
+var gVbhChecking = false;
+var gVbhPromise = null;
 var gRemotePabl = null;
 var gRemoteData = null;
 var gFlashing = false;
 var gRebooting = false;
 var gPolicyBusy = false;
 var gPluginInstallBusy = false;
+var gUpdateBusy = false;
 var gInitPromise = null;
 var gInitLoading = false;
+var gConfigLoading = false;
+var gConfigPromise = null;
+var gStatePromise = null;
+var gStatusLoading = false;
+var gStatusPromise = null;
+var gPluginPendingToggles = {};
+var gPluginInFlightToggles = {};
+var gPluginToggleTimer = null;
+var gPluginToggleFlushing = false;
+var PLUGIN_TOGGLE_DEBOUNCE_MS = 350;
 var gFlashLogDirty = false;
 var gImportLogDirty = false;
 var gStatusState = "idle";
@@ -860,6 +874,16 @@ function updateOnlineFlashButton() {
   });
 }
 
+function yieldToUiFrame() {
+  return new Promise(function(resolve) {
+    if (typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(function() { setTimeout(resolve, 0); });
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
+}
+
 function ksuExec(cmd) {
   return new Promise(function(resolve, reject) {
     if (typeof ksu === "undefined" || typeof ksu.exec !== "function") {
@@ -880,9 +904,23 @@ function ksuExec(cmd) {
   });
 }
 
+/* Prefer ksu.spawn() over ksu.exec() so commands run asynchronously on a native
+ * worker thread instead of blocking the WebView UI / JS thread. */
+async function ksuRunAsync(cmd) {
+  if (typeof ksu !== "undefined" && typeof ksu.spawn === "function") {
+    try {
+      return await ksuSpawn("sh", ["-c", cmd]);
+    } catch (_) {
+      /* Fall through to ksu.exec() only if ksu.spawn() throws synchronously */
+    }
+  }
+  await yieldToUiFrame();
+  return await ksuExec(cmd);
+}
+
 async function runPabld(args) {
-  var cmd = "[ -x " + shQuote(PABLD_BIN) + " ] && BIN=" + shQuote(PABLD_BIN) + " || BIN=/dev/pabl_ota/pabld; $BIN " + args;
-  var res = await ksuExec(cmd);
+  var cmd = "[ -x " + shQuote(PABLD_BIN) + " ] && BIN=" + shQuote(PABLD_BIN) + " || BIN=/dev/pabl_ota/pabld; exec \"$BIN\" " + args;
+  var res = await ksuRunAsync(cmd);
   if (res.errno !== 0) {
     throw new Error((res.stderr || res.stdout || t("err.exitCode", { code: res.errno })).trim());
   }
@@ -1315,6 +1353,7 @@ function renderDynamicUi() {
   renderRemoteUpdates();
   updateOnlineFlashButton();
   setInitLoadingUi(gInitLoading);
+  setStatusLoadingUi(gStatusLoading);
   renderPickerStatus("pabl");
   renderPickerStatus("imp");
   renderPickerStatus("plugin");
@@ -1498,7 +1537,51 @@ function pluginSourceLabel(src) {
   return t("plugins.srcUser");
 }
 
+function getPluginEffectiveEnabled(p) {
+  if (!p || !p.id) return false;
+  if (Object.prototype.hasOwnProperty.call(gPluginPendingToggles, p.id)) {
+    return !!gPluginPendingToggles[p.id];
+  }
+  if (Object.prototype.hasOwnProperty.call(gPluginInFlightToggles, p.id)) {
+    return !!gPluginInFlightToggles[p.id];
+  }
+  return !!p.enabled;
+}
+
+function isPluginTogglePending(id) {
+  return Object.prototype.hasOwnProperty.call(gPluginPendingToggles, id) ||
+         Object.prototype.hasOwnProperty.call(gPluginInFlightToggles, id);
+}
+
+function hasAnyPluginTogglePending() {
+  return gPluginToggleFlushing ||
+         Object.keys(gPluginPendingToggles).length > 0 ||
+         Object.keys(gPluginInFlightToggles).length > 0;
+}
+
+function buildPluginPendingMap() {
+  var out = {};
+  var list = (gConfig && Array.isArray(gConfig.plugins)) ? gConfig.plugins : [];
+  for (var i = 0; i < list.length; i++) {
+    var p = list[i];
+    if (!p || !p.id) continue;
+    out[p.id] = {
+      enabled: getPluginEffectiveEnabled(p),
+      pending: isPluginTogglePending(p.id)
+    };
+  }
+  return out;
+}
+
+function updatePluginsRefreshBtnUi() {
+  var btn = document.getElementById("btn_refresh_plugins");
+  if (btn) {
+    btn.disabled = gConfigLoading || hasAnyPluginTogglePending();
+  }
+}
+
 function renderPluginsList() {
+  updatePluginsRefreshBtnUi();
   var el = document.getElementById("plugins_list");
   if (!el) return;
   var list = (gConfig && Array.isArray(gConfig.plugins)) ? gConfig.plugins : [];
@@ -1513,11 +1596,17 @@ function renderPluginsList() {
     var stName = st.status || "IDLE";
     var stColor = (stName === "ERROR" || stName === "INVALID") ? "#b00020" : ((stName === "WARN") ? "#9a6700" : "#1b5e20");
     var evs = Array.isArray(p.events) ? p.events.join(", ") : "";
-    var btnLbl = p.enabled ? t("plugins.disableBtn") : t("plugins.enableBtn");
-    var nextEnable = p.enabled ? "false" : "true";
+    var effEnabled = getPluginEffectiveEnabled(p);
+    var pending = isPluginTogglePending(p.id);
+    var btnLbl = effEnabled ? t("plugins.disableBtn") : t("plugins.enableBtn");
+    var nextEnable = effEnabled ? "false" : "true";
     html += '<div style="border:1px solid #ddd;border-radius:6px;padding:8px;margin:6px 0;">';
     html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">';
-    html += '<div><b>' + escapeHtml(p.name || p.id) + '</b> <span style="font-size:12px;color:#666;">(' + escapeHtml(p.id) + ' · ' + escapeHtml(pluginSourceLabel(p.source)) + ')</span></div>';
+    html += '<div><b>' + escapeHtml(p.name || p.id) + '</b> <span style="font-size:12px;color:#666;">(' + escapeHtml(p.id) + ' · ' + escapeHtml(pluginSourceLabel(p.source)) + ')</span>';
+    if (pending) {
+      html += ' <span class="warn" style="font-size:11px;">' + escapeHtml(t("plugins.syncingTag")) + "</span>";
+    }
+    html += "</div>";
     html += '<div>';
     if (p.has_schema || p.has_web_ui) {
       html += '<button type="button" onclick="openPluginConfigModal(\'' + escapeAttr(p.id) + '\')">' + escapeHtml(t("plugins.configureBtn")) + "</button>";
@@ -1539,20 +1628,124 @@ function renderPluginsList() {
   el.innerHTML = html;
 }
 
-async function togglePluginEnabled(id, enable) {
+function schedulePluginToggleFlush(delayMs) {
+  if (gPluginToggleTimer !== null) {
+    clearTimeout(gPluginToggleTimer);
+    gPluginToggleTimer = null;
+  }
+  gPluginToggleTimer = setTimeout(function() {
+    gPluginToggleTimer = null;
+    flushPluginToggleBatch();
+  }, typeof delayMs === "number" ? delayMs : PLUGIN_TOGGLE_DEBOUNCE_MS);
+}
+
+function togglePluginEnabled(id, enable) {
+  var desired = !!enable;
+  var cur = findPluginById(id);
+  if (cur && !!cur.enabled === desired &&
+      !Object.prototype.hasOwnProperty.call(gPluginInFlightToggles, id)) {
+    delete gPluginPendingToggles[id];
+  } else {
+    gPluginPendingToggles[id] = desired;
+  }
+  renderPluginsList();
+  emitPablSnapshot();
+  if (Object.keys(gPluginPendingToggles).length > 0 && !gPluginToggleFlushing) {
+    schedulePluginToggleFlush(PLUGIN_TOGGLE_DEBOUNCE_MS);
+  }
+}
+
+async function flushPluginToggleBatch() {
+  if (gPluginToggleFlushing) return;
+  var keys = Object.keys(gPluginPendingToggles);
+  if (!keys.length) return;
+
+  var batch = [];
+  for (var i = 0; i < keys.length; i++) {
+    var pid = keys[i];
+    var want = !!gPluginPendingToggles[pid];
+    delete gPluginPendingToggles[pid];
+    var existing = findPluginById(pid);
+    if (existing && !!existing.enabled === want) continue;
+    batch.push({ id: pid, enable: want });
+    gPluginInFlightToggles[pid] = want;
+  }
+
+  if (!batch.length) {
+    renderPluginsList();
+    emitPablSnapshot();
+    return;
+  }
+
+  gPluginToggleFlushing = true;
+  renderPluginsList();
+  emitPablSnapshot();
+
   try {
-    var action = enable ? "enable" : "disable";
-    await runPabld("plugins " + action + " " + shQuote(id));
-    await loadConfig();
-    setMsgKey("msg.pluginToggled", { id: id }, "ok");
+    var useBatchCmd = !gPabldCaps || gPabldCaps.plugins_batch !== false;
+    var applied = false;
+    if (useBatchCmd) {
+      var args = ["plugins", "batch"];
+      for (var b = 0; b < batch.length; b++) {
+        args.push(batch[b].enable ? "--enable" : "--disable");
+        args.push(shQuote(batch[b].id));
+      }
+      args.push("--json");
+      try {
+        var raw = await runPabld(args.join(" "));
+        var parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.plugins)) {
+          if (!gConfig) gConfig = {};
+          gConfig.plugins = parsed.plugins;
+        }
+        applied = true;
+      } catch (batchErr) {
+        var bmsg = (batchErr && batchErr.message) ? batchErr.message : String(batchErr);
+        if (bmsg.indexOf("unknown action") !== -1) {
+          if (!gPabldCaps) gPabldCaps = {};
+          gPabldCaps.plugins_batch = false;
+        } else {
+          throw batchErr;
+        }
+      }
+    }
+
+    if (!applied) {
+      /* Legacy pre-reboot pabld fallback: apply overrides with --no-reload, then ONE reload */
+      for (var f = 0; f < batch.length; f++) {
+        var act = batch[f].enable ? "enable" : "disable";
+        await runPabld("plugins " + act + " " + shQuote(batch[f].id) + " --no-reload");
+      }
+      try { await runPabld("reload"); } catch (_) {}
+      await loadConfig();
+    }
+
+    if (batch.length === 1) {
+      setMsgKey("msg.pluginToggled", { id: batch[0].id }, "ok");
+    } else {
+      setMsgKey("msg.pluginsBatchToggled", { count: batch.length }, "ok");
+    }
   } catch (e) {
-    setMsgKey("msg.pluginToggleFailed", { id: id, error: e.message }, "err");
+    if (batch.length === 1) {
+      setMsgKey("msg.pluginToggleFailed", { id: batch[0].id, error: e.message }, "err");
+    } else {
+      setMsgKey("msg.pluginsBatchFailed", { error: e.message }, "err");
+    }
+  } finally {
+    gPluginInFlightToggles = {};
+    gPluginToggleFlushing = false;
+    renderPluginsList();
+    emitPablSnapshot();
+    if (Object.keys(gPluginPendingToggles).length > 0) {
+      schedulePluginToggleFlush(100);
+    }
   }
 }
 
 async function removeUserPlugin(id, isOverride) {
   var q = isOverride ? t("plugins.confirmRestoreBuiltin", { id: id }) : t("plugins.confirmRemove", { id: id });
   if (!confirm(q)) return;
+  delete gPluginPendingToggles[id];
   try {
     await runPabld("plugins remove " + shQuote(id));
     await loadConfig();
@@ -1613,8 +1806,7 @@ async function installPluginZipUnified() {
     setMsgKey("plugins.msgInstalling", null, "warn");
     try {
       await runPabldStream("plugins install " + shQuote(directPath), appendPluginInstallLog);
-      await loadConfig();
-      if (gStatusState === "loaded") await refreshStatus();
+      await refreshAfterMutation({ includeVbh: false, includeStatus: gStatusState === "loaded" });
       setMsgKey("plugins.msgInstallOk", null, "ok");
     } catch (e) {
       appendPluginInstallLog(t("log.error", { error: e.message }));
@@ -1639,8 +1831,7 @@ async function installPluginZipUnified() {
     appendPluginInstallLog(t("plugins.logInstalling", { path: file.name }));
     await runPabldStream("plugins install " + shQuote(PLUGIN_STAGE_ZIP), appendPluginInstallLog);
     try { await runPabld("stage-b64 --target plugin --abort"); } catch (_) {}
-    await loadConfig();
-    if (gStatusState === "loaded") await refreshStatus();
+    await refreshAfterMutation({ includeVbh: false, includeStatus: gStatusState === "loaded" });
     setMsgKey("plugins.msgInstallOk", null, "ok");
   } catch (e) {
     try { await runPabld("stage-b64 --target plugin --abort"); } catch (_) {}
@@ -1973,16 +2164,28 @@ window.addEventListener("message", async function(ev) {
   }
 });
 
-async function loadConfig() {
-  try {
-    var raw = await runPabld("config-get --json");
-    var cfg = JSON.parse(raw);
-    gConfig = cfg;
-    populateConfigInputs(cfg);
-    renderConfigStatus();
-  } catch (e) {
-    setMsgKey("msg.loadConfigFailed", { error: e.message }, "err");
-  }
+function loadConfig() {
+  if (gConfigPromise) return gConfigPromise;
+  gConfigLoading = true;
+  updatePluginsRefreshBtnUi();
+  emitPablSnapshot();
+  gConfigPromise = (async function() {
+    try {
+      var raw = await runPabld("config-get --json");
+      var cfg = JSON.parse(raw);
+      gConfig = cfg;
+      populateConfigInputs(cfg);
+      renderConfigStatus();
+    } catch (e) {
+      setMsgKey("msg.loadConfigFailed", { error: e.message }, "err");
+    } finally {
+      gConfigLoading = false;
+      gConfigPromise = null;
+      updatePluginsRefreshBtnUi();
+      emitPablSnapshot();
+    }
+  })();
+  return gConfigPromise;
 }
 
 function collectPinnedCsvFromUi() {
@@ -2017,11 +2220,7 @@ async function savePolicyConfig() {
                " --ksud-patch-ota " + shQuote(patchOta) +
                " --ksud-kmi " + shQuote(kmi);
     var out = await runPabld(args);
-    await loadConfig();
-    await loadState();
-    if (gStatusState === "loaded") {
-      await refreshStatus();
-    }
+    await refreshAfterMutation({ includeVbh: false, includeStatus: gStatusState === "loaded" });
     setMsg(out.trim() || t("msg.savePolicyOk"), "ok");
   } catch (e) {
     setMsgKey("msg.savePolicyFailed", { error: e.message }, "err");
@@ -2035,13 +2234,14 @@ async function capturePinnedNow() {
   setPolicyBusy(true);
   setMsgKey("msg.capturingPinned", null, "");
   try {
-    var out = await runPabld("capture-pinned");
-    try { await runPabld("reload"); } catch (_) {}
-    await loadConfig();
-    await loadState();
-    if (gStatusState === "loaded") {
-      await refreshStatus();
+    var out;
+    if (gPabldCaps && gPabldCaps.async_reload) {
+      out = await runPabld("capture-pinned --async-reload");
+    } else {
+      out = await runPabld("capture-pinned");
+      try { await runPabld("reload"); } catch (_) {}
     }
+    await refreshAfterMutation({ includeVbh: false, includeStatus: gStatusState === "loaded" });
     setMsg(out.trim() || t("msg.capturePinnedOk"), "ok");
   } catch (e) {
     setMsgKey("msg.capturePinnedFailed", { error: e.message }, "err");
@@ -2059,11 +2259,7 @@ async function restoreInitBootNow() {
   setMsgKey("msg.restoringInitBoot", null, "");
   try {
     var out = await runPabld("restore-init-boot --force");
-    await loadConfig();
-    await loadState();
-    if (gStatusState === "loaded") {
-      await refreshStatus();
-    }
+    await refreshAfterMutation({ includeVbh: false, includeStatus: gStatusState === "loaded" });
     setMsg(out.trim() || t("msg.restoreInitBootOk"), "ok");
   } catch (e) {
     setMsgKey("msg.restoreInitBootFailed", { error: e.message }, "err");
@@ -2137,11 +2333,7 @@ async function importImageUnified() {
       appendImportLog(t("log.importingPath", { path: directPath, target: info.label }));
       var out = await runPabld("init-baseline --no-capture " + info.flag + " " + shQuote(directPath));
       appendImportLog(out.trim());
-      await loadConfig();
-      await loadState();
-      if (gStatusState === "loaded") {
-        await refreshStatus();
-      }
+      await refreshAfterMutation({ includeVbh: false, includeStatus: gStatusState === "loaded" });
       setMsgKey("msg.importImageOk", { target: info.label }, "ok");
     } catch (e) {
       appendImportLog(t("log.error", { error: e.message }));
@@ -2175,11 +2367,7 @@ async function importImageUnified() {
     appendImportLog(t("log.importingStaged", { target: info.label }));
     var out2 = await runPabld("init-baseline --no-capture " + info.flag + " " + shQuote(IMPORT_STAGE_IMG));
     appendImportLog(out2.trim());
-    await loadConfig();
-    await loadState();
-    if (gStatusState === "loaded") {
-      await refreshStatus();
-    }
+    await refreshAfterMutation({ includeVbh: false, includeStatus: gStatusState === "loaded" });
     setMsgKey("msg.importImageOk", { target: info.label }, "ok");
   } catch (e) {
     appendImportLog(t("log.error", { error: e.message }));
@@ -2201,14 +2389,20 @@ function applyLoadedState(st) {
   emitPablSnapshot();
 }
 
-async function loadState() {
-  try {
-    var raw = await runPabld("update-hint-get --json");
-    var st = JSON.parse(raw);
-    applyLoadedState(st);
-  } catch (e) {
-    setMsgKey("msg.loadFailed", { error: e.message }, "err");
-  }
+function loadState() {
+  if (gStatePromise) return gStatePromise;
+  gStatePromise = (async function() {
+    try {
+      var raw = await runPabld("update-hint-get --json");
+      var st = JSON.parse(raw);
+      applyLoadedState(st);
+    } catch (e) {
+      setMsgKey("msg.loadFailed", { error: e.message }, "err");
+    } finally {
+      gStatePromise = null;
+    }
+  })();
+  return gStatePromise;
 }
 
 function scrollToVbhCard() {
@@ -2280,7 +2474,7 @@ function renderVbhStatus() {
     if (btnReb) btnReb.disabled = true;
     if (btnRes) btnRes.disabled = true;
     if (btnSys) btnSys.style.display = "none";
-    if (btnRef) btnRef.disabled = gVbhBusy || gRebooting;
+    if (btnRef) btnRef.disabled = gVbhBusy || gVbhChecking || gRebooting;
     emitPablSnapshot();
     return;
   }
@@ -2322,9 +2516,9 @@ function renderVbhStatus() {
   var lock = gVbhBusy || gFlashing || gRebooting;
   var canRebuild = !!(gVbh.eligible && (gVbh.needs_rebuild || gVbh.already_synthesized));
   var canRestore = !!(gVbh.eligible && gVbh.backup_available);
-  if (btnReb) btnReb.disabled = lock || !canRebuild;
-  if (btnRes) btnRes.disabled = lock || !canRestore;
-  if (btnRef) btnRef.disabled = lock;
+  if (btnReb) btnReb.disabled = lock || gVbhChecking || !canRebuild;
+  if (btnRes) btnRes.disabled = lock || gVbhChecking || !canRestore;
+  if (btnRef) btnRef.disabled = lock || gVbhChecking;
   if (btnSys) {
     btnSys.style.display = gVbh.reboot_pending ? "inline-block" : "none";
     btnSys.disabled = lock;
@@ -2332,27 +2526,37 @@ function renderVbhStatus() {
   emitPablSnapshot();
 }
 
-async function loadVbhStatus(showFeedback) {
+function loadVbhStatus(showFeedback) {
+  if (gVbhPromise) return gVbhPromise;
+  gVbhChecking = true;
+  renderVbhStatus();
   if (showFeedback) {
     setMsgKey("vbh.msgChecking", null, "");
   }
-  try {
-    var raw = await runPabld("rebuild-vbh --dry-run --json");
-    gVbh = JSON.parse(raw);
-    renderVbhStatus();
-    if (showFeedback) {
-      var diag = formatVbhDiagnosis(gVbh);
-      setMsg(diag.text, diag.cls);
-    }
-  } catch (e) {
-    var msg = (e && e.message) ? e.message : String(e);
-    if (msg.indexOf("Unknown subcommand") !== -1) {
-      gVbh = { unsupported: true };
+  gVbhPromise = (async function() {
+    try {
+      var raw = await runPabld("rebuild-vbh --dry-run --json");
+      gVbh = JSON.parse(raw);
       renderVbhStatus();
-    } else if (showFeedback) {
-      setMsgKey("vbh.msgRebuildFailed", { error: msg }, "err");
+      if (showFeedback) {
+        var diag = formatVbhDiagnosis(gVbh);
+        setMsg(diag.text, diag.cls);
+      }
+    } catch (e) {
+      var msg = (e && e.message) ? e.message : String(e);
+      if (msg.indexOf("Unknown subcommand") !== -1) {
+        gVbh = { unsupported: true };
+        renderVbhStatus();
+      } else if (showFeedback) {
+        setMsgKey("vbh.msgRebuildFailed", { error: msg }, "err");
+      }
+    } finally {
+      gVbhChecking = false;
+      gVbhPromise = null;
+      renderVbhStatus();
     }
-  }
+  })();
+  return gVbhPromise;
 }
 
 async function promptRebootSystemNow(confirmText) {
@@ -2411,10 +2615,7 @@ async function rebuildVbhOneShot() {
     var res = JSON.parse(outRaw);
     gVbh = res;
     renderVbhStatus();
-    await loadState();
-    if (gStatusState === "loaded") {
-      await refreshStatus();
-    }
+    await refreshAfterMutation({ includeVbh: false, includeStatus: gStatusState === "loaded" });
     setMsgKey("vbh.msgRebuildOk", null, "ok");
     gVbhBusy = false;
     renderVbhStatus();
@@ -2444,10 +2645,7 @@ async function restoreVbhOriginal() {
     var outRaw = await runPabld("rebuild-vbh --restore --json");
     gVbh = JSON.parse(outRaw);
     renderVbhStatus();
-    await loadState();
-    if (gStatusState === "loaded") {
-      await refreshStatus();
-    }
+    await refreshAfterMutation({ includeVbh: false, includeStatus: gStatusState === "loaded" });
     setMsgKey("vbh.msgRestoreOk", null, "ok");
   } catch (e) {
     setMsgKey("vbh.msgRestoreFailed", { error: e.message }, "err");
@@ -2457,21 +2655,72 @@ async function restoreVbhOriginal() {
   }
 }
 
+function applyCombinedWebuiInit(combined) {
+  if (!combined || typeof combined !== "object") return false;
+  if (combined.capabilities && typeof combined.capabilities === "object") {
+    gPabldCaps = combined.capabilities;
+  }
+  if (combined.state) {
+    applyLoadedState(combined.state);
+  }
+  if (combined.config) {
+    gConfig = combined.config;
+    populateConfigInputs(combined.config);
+    renderConfigStatus();
+  }
+  if (combined.vbh && typeof combined.vbh === "object") {
+    gVbh = combined.vbh;
+    renderVbhStatus();
+  }
+  if (typeof combined.status_text === "string") {
+    var pre = document.getElementById("status_pre");
+    gStatusState = "loaded";
+    gStatusErrorMsg = "";
+    if (pre) pre.textContent = combined.status_text;
+    emitPablSnapshot();
+  }
+  return true;
+}
+
+async function refreshAfterMutation(opts) {
+  opts = opts || {};
+  var wantVbh = (opts.includeVbh !== false);
+  var wantStatus = !!opts.includeStatus;
+  var args = "webui-init --json";
+  if (!wantVbh && gPabldCaps && gPabldCaps.vbh) {
+    args += " --no-vbh";
+  }
+  if (wantStatus && gPabldCaps && gPabldCaps.include_status) {
+    args += " --include-status";
+  }
+  try {
+    var raw = await runPabld(args);
+    var combined = JSON.parse(raw);
+    applyCombinedWebuiInit(combined);
+    if (wantVbh && (!combined || !combined.vbh)) {
+      await loadVbhStatus(false);
+    }
+    if (wantStatus && (!combined || typeof combined.status_text !== "string")) {
+      await refreshStatus();
+    }
+  } catch (_) {
+    await loadConfig();
+    await loadState();
+    if (wantVbh) await loadVbhStatus(false);
+    if (wantStatus) await refreshStatus();
+  }
+}
+
 function loadInitialData() {
   if (gInitPromise) return gInitPromise;
   setInitLoadingUi(true);
   gInitPromise = (async function() {
+    var gotVbh = false;
     try {
       var raw = await runPabld("webui-init --json");
       var combined = JSON.parse(raw);
-      if (combined && combined.state) {
-        applyLoadedState(combined.state);
-      }
-      if (combined && combined.config) {
-        gConfig = combined.config;
-        populateConfigInputs(combined.config);
-        renderConfigStatus();
-      }
+      applyCombinedWebuiInit(combined);
+      gotVbh = !!(combined && combined.vbh);
     } catch (_) {
       try {
         await loadState();
@@ -2480,7 +2729,9 @@ function loadInitialData() {
         setMsgKey("msg.loadFailed", { error: e2.message }, "err");
       }
     }
-    await loadVbhStatus(false);
+    if (!gotVbh) {
+      await loadVbhStatus(false);
+    }
     gInitPromise = null;
     setInitLoadingUi(false);
   })();
@@ -2491,14 +2742,27 @@ function reloadInfo() {
   return loadInitialData();
 }
 
+function setUpdateBusy(busy) {
+  gUpdateBusy = !!busy;
+  var b1 = document.getElementById("btn_save_url");
+  var b2 = document.getElementById("btn_check_updates");
+  if (b1) b1.disabled = gUpdateBusy;
+  if (b2) b2.disabled = gUpdateBusy;
+  emitPablSnapshot();
+}
+
 async function saveManifestUrl() {
+  if (gUpdateBusy) return;
   var url = document.getElementById("manifest_url").value.trim();
+  setUpdateBusy(true);
   try {
     var out = await runPabld("config-set-url " + shQuote(url));
     setMsg(out.trim(), "ok");
     await loadState();
   } catch (e) {
     setMsgKey("msg.saveUrlFailed", { error: e.message }, "err");
+  } finally {
+    setUpdateBusy(false);
   }
 }
 
@@ -2543,11 +2807,13 @@ async function fetchTextWithFallback(url) {
 }
 
 async function checkUpdates() {
+  if (gUpdateBusy) return;
   var url = document.getElementById("manifest_url").value.trim();
   if (!url) {
     setMsgKey("msg.manifestUrlEmpty", null, "err");
     return;
   }
+  setUpdateBusy(true);
   setMsgKey("msg.fetchingUrl", { url: url }, "");
   try {
     var rawText = await fetchTextWithFallback(url);
@@ -2609,6 +2875,8 @@ async function checkUpdates() {
     }
   } catch (e) {
     setMsgKey("msg.checkUpdatesFailed", { error: e.message }, "err");
+  } finally {
+    setUpdateBusy(false);
   }
 }
 
@@ -2707,8 +2975,10 @@ async function stageBlobToPabld(blobOrU8, target, maxBytes, expectedSha256, logF
   }
 
   var binExpr = "[ -x " + shQuote(PABLD_BIN) + " ] && BIN=" + shQuote(PABLD_BIN) + " || BIN=/dev/pabl_ota/pabld";
+  var hasSpawn = (typeof ksu !== "undefined" && typeof ksu.spawn === "function");
   var useStdin = true;
-  var chunkSz = 196608; /* 192 KiB -> 256 KiB base64 via stdin heredoc */
+  /* Keep sh -c argv safely below Linux 128 KiB MAX_ARG_STRLEN when running async via ksu.spawn() */
+  var chunkSz = hasSpawn ? 65536 : 196608;
   var offset = 0;
   var first = true;
   var chunks = 0;
@@ -2728,8 +2998,8 @@ async function stageBlobToPabld(blobOrU8, target, maxBytes, expectedSha256, logF
 
     if (useStdin) {
       var stdinFlag = first ? "--begin-stdin" : "--append-stdin";
-      var cmd = binExpr + "; $BIN stage-b64 --target " + shQuote(target) + " " + stdinFlag + " <<'PABL_B64_EOF'\n" + b64 + "\nPABL_B64_EOF\n";
-      var res = await ksuExec(cmd);
+      var cmd = binExpr + "; \"$BIN\" stage-b64 --target " + shQuote(target) + " " + stdinFlag + " <<'PABL_B64_EOF'\n" + b64 + "\nPABL_B64_EOF\n";
+      var res = await ksuRunAsync(cmd);
       if (res.errno !== 0) {
         if (first) {
           /* Automatic fallback for pre-reboot older pabld without --begin-stdin */
@@ -2938,22 +3208,39 @@ async function flashLocalUnified() {
   }
 }
 
-async function refreshStatus() {
+function setStatusLoadingUi(loading) {
+  gStatusLoading = !!loading;
+  var btn = document.getElementById("btn_refresh_status");
+  if (btn) {
+    btn.disabled = gStatusLoading;
+    btn.textContent = gStatusLoading ? t("sec5.loading") : t("sec5.refreshStatusBtn");
+  }
+}
+
+function refreshStatus() {
+  if (gStatusPromise) return gStatusPromise;
   var pre = document.getElementById("status_pre");
   gStatusState = "loading";
   gStatusErrorMsg = "";
-  pre.textContent = t("sec5.loading");
+  setStatusLoadingUi(true);
+  if (pre) pre.textContent = t("sec5.loading");
   emitPablSnapshot();
-  try {
-    var out = await runPabld("status");
-    gStatusState = "loaded";
-    pre.textContent = out;
-  } catch (e) {
-    gStatusState = "error";
-    gStatusErrorMsg = e.message;
-    pre.textContent = t("log.error", { error: e.message });
-  }
-  emitPablSnapshot();
+  gStatusPromise = (async function() {
+    try {
+      var out = await runPabld("status");
+      gStatusState = "loaded";
+      if (pre) pre.textContent = out;
+    } catch (e) {
+      gStatusState = "error";
+      gStatusErrorMsg = e.message;
+      if (pre) pre.textContent = t("log.error", { error: e.message });
+    } finally {
+      setStatusLoadingUi(false);
+      gStatusPromise = null;
+      emitPablSnapshot();
+    }
+  })();
+  return gStatusPromise;
 }
 
 async function rebootToPablFb() {
@@ -3156,11 +3443,17 @@ function getPablSnapshot() {
       cls: gLastMsg.cls || ""
     } : null,
     initLoading: gInitLoading,
+    configLoading: gConfigLoading,
+    statusLoading: gStatusLoading,
     flashing: gFlashing,
     rebooting: gRebooting,
     policyBusy: gPolicyBusy,
     pluginInstallBusy: gPluginInstallBusy,
+    pluginToggleBusy: hasAnyPluginTogglePending(),
+    pluginPendingMap: buildPluginPendingMap(),
+    updateBusy: gUpdateBusy,
     vbhBusy: gVbhBusy,
+    vbhChecking: gVbhChecking,
     state: gState,
     activeSlotHasPabl: activeSlotHasPabl(gState),
     targetSlots: gState ? targetSlotDesc(gState) : "-",
@@ -3343,7 +3636,7 @@ window.addEventListener("DOMContentLoaded", async function() {
   var preferredTheme = detectInitialUiTheme();
   setUiTheme(preferredTheme, { persist: false });
 
-  if (typeof ksu === "undefined" || typeof ksu.exec !== "function") {
+  if (typeof ksu === "undefined" || (typeof ksu.exec !== "function" && typeof ksu.spawn !== "function")) {
     await i18nPromise;
     gEnvWarnVisible = true;
     renderDynamicUi();

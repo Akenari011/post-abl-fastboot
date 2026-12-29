@@ -96,19 +96,13 @@ function eventsText(p) {
           <div class="pabl-plugin-meta">{{ eventsText(p) }}</div>
           <div :class="['pabl-plugin-meta', stateTone(p)]">{{ stateText(p) }}</div>
 
-          <div class="pabl-btn-row" style="margin-top:4px;">
+          <div v-if="p.has_schema || p.has_web_ui || p.source === 'user' || p.source === 'user_override'" class="pabl-btn-row" style="margin-top:4px;">
             <MiuixButton
               v-if="p.has_schema || p.has_web_ui"
               class="pabl-btn-compact"
               @click="bridge.openPluginConfigModal(p.id)"
             >
               {{ t("plugins.configureBtn") }}
-            </MiuixButton>
-            <MiuixButton
-              class="pabl-btn-compact"
-              @click="bridge.togglePluginEnabled(p.id, !p.enabled)"
-            >
-              {{ p.enabled ? t("plugins.disableBtn") : t("plugins.enableBtn") }}
             </MiuixButton>
             <MiuixButton
               v-if="p.source === 'user' || p.source === 'user_override'"

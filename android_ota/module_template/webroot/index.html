@@ -8,7 +8,11 @@
 <link rel="stylesheet" href="miuix/miuix-ui.css">
 <style>
   body.theme-miuix #console_root { display: none !important; }
-  body.theme-console #miuix_root { display: none !important; }
+  body.theme-console #miuix_root,
+  body.theme-console .m-dropdown-preference__layer,
+  body.theme-console .m-bottom-sheet__backdrop,
+  body.theme-console .m-dialog__backdrop,
+  body.theme-console .m-snackbar-host { display: none !important; }
   body.theme-miuix {
     margin: 0;
     padding: 0;
@@ -91,7 +95,7 @@
   body.theme-console a { color: #00e; }
 </style>
 </head>
-<body class="theme-miuix">
+<body class="theme-console">
 <div id="miuix_root"></div>
 <div id="console_root">
 <div class="hdr">
@@ -103,8 +107,8 @@
   <div class="hdr-lang">
     <label for="theme_select" data-i18n="theme.label">Theme:</label>
     <select id="theme_select" data-i18n-aria-label="theme.aria" aria-label="Select UI theme" onchange="setUiTheme(this.value)">
-      <option value="miuix" data-i18n="theme.miuix">Miuix</option>
       <option value="console" data-i18n="theme.console">Console</option>
+      <option value="miuix" data-i18n="theme.miuix">Miuix</option>
     </select>
     <label for="lang_select" data-i18n="header.langLabel">Language:</label>
     <select id="lang_select" data-i18n-aria-label="header.langAria" aria-label="Select display language"></select>
@@ -428,7 +432,7 @@ var LICENSE_NOTICE_LS_KEY = "pabl_ota_license_notice_ack_v1";
 var LICENSE_NOTICE_DELAY_SEC = 10;
 var UI_THEME_LS_KEY = "pabl_webui_theme";
 var UI_COLOR_MODE_LS_KEY = "pabl_webui_color_mode";
-var gUiTheme = "miuix";
+var gUiTheme = "console";
 var gUiColorMode = "system";
 var gMiuixMounted = false;
 var gMiuixPluginIframe = null;
@@ -3039,7 +3043,7 @@ function detectInitialUiTheme() {
     var saved = window.localStorage ? normalizeUiTheme(window.localStorage.getItem(UI_THEME_LS_KEY)) : null;
     if (saved) return saved;
   } catch (_) {}
-  return "miuix";
+  return "console";
 }
 
 function detectInitialColorMode() {
@@ -3082,7 +3086,7 @@ function applyUiThemeDom() {
 }
 
 function setUiTheme(next, opts) {
-  var norm = normalizeUiTheme(next) || "miuix";
+  var norm = normalizeUiTheme(next) || "console";
   if (norm === "miuix" && !gMiuixMounted && window.PablMiuixUi && typeof window.PablMiuixUi.mount === "function") {
     try {
       gMiuixMounted = !!window.PablMiuixUi.mount("#miuix_root", window.PablApp);
@@ -3337,14 +3341,6 @@ window.addEventListener("DOMContentLoaded", async function() {
 
   gUiColorMode = detectInitialColorMode();
   var preferredTheme = detectInitialUiTheme();
-  if (window.PablMiuixUi && typeof window.PablMiuixUi.mount === "function") {
-    try {
-      gMiuixMounted = !!window.PablMiuixUi.mount("#miuix_root", window.PablApp);
-    } catch (e) {
-      if (window.console && console.error) console.error("Failed to mount Miuix UI:", e);
-      gMiuixMounted = false;
-    }
-  }
   setUiTheme(preferredTheme, { persist: false });
 
   if (typeof ksu === "undefined" || typeof ksu.exec !== "function") {

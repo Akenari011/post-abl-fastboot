@@ -58,7 +58,10 @@ function onLocalePick(idx) {
 const themeItems = computed(() => [t("theme.miuix"), t("theme.console")]);
 const themeIdx = computed(() => (props.snap.theme === "console" ? 1 : 0));
 function onThemePick(idx) {
-  props.bridge.setUiTheme(idx === 1 ? "console" : "miuix");
+  const target = idx === 1 ? "console" : "miuix";
+  if (target !== props.snap.theme) {
+    props.bridge.setUiTheme(target);
+  }
 }
 
 const colorModeKeys = ["system", "light", "dark"];

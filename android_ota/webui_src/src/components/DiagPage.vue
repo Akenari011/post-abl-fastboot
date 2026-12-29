@@ -1,11 +1,12 @@
 <script setup>
+import { computed } from "vue";
 import {
   MiuixCard,
   MiuixArrowPreference,
+  MiuixDropdownPreference,
   MiuixButton,
   MiuixDivider,
-  MiuixSmallTitle,
-  MiuixText
+  MiuixSmallTitle
 } from "miuix-vue";
 
 const props = defineProps({
@@ -18,6 +19,15 @@ const t = (k, p) => {
   return props.bridge.t(k, p);
 };
 const cleanTitle = (s) => String(s || "").replace(/^\s*\d+\.\s*/, "");
+
+const themeItems = computed(() => [t("theme.miuix"), t("theme.console")]);
+const themeIdx = computed(() => (props.snap.theme === "console" ? 1 : 0));
+function onThemePick(idx) {
+  const target = idx === 1 ? "console" : "miuix";
+  if (target !== props.snap.theme) {
+    props.bridge.setUiTheme(target);
+  }
+}
 </script>
 
 <template>
@@ -41,10 +51,11 @@ const cleanTitle = (s) => String(s || "").replace(/^\s*\d+\.\s*/, "");
         @click="bridge.openLicenseNoticeModal(false)"
       />
       <MiuixDivider />
-      <MiuixArrowPreference
+      <MiuixDropdownPreference
         :title="t('theme.label').replace(/[:：]\s*$/, '')"
-        :summary="t('theme.console')"
-        @click="bridge.setUiTheme('console')"
+        :model-value="themeIdx"
+        :items="themeItems"
+        @update:model-value="onThemePick"
       />
     </MiuixCard>
   </div>

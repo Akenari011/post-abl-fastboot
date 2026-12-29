@@ -134,8 +134,8 @@ bash android_ota/build_module.sh
 
 文件位置：
 
-- 打包目录：`android_ota/module_template/webroot/{index.html,i18n.js,logo.svg,locales/en.js,locales/zh-CN.js,miuix/miuix-ui.js,miuix/miuix-ui.css}`（不进入 WSL2 `$WORK_DIR`，由 `build_module.sh` 原地打包）。
-- Miuix Vue 源码：`android_ota/webui_src/`（基于 Vue 3 + `miuix-vue` + Vite）；修改 `android_ota/webui_src/src/` 后需在该目录执行 `npm run build` 重新生成 `webroot/miuix/miuix-ui.{js,css}`，再运行 `build_module.sh` 打包模块。注意宿主机 Fastboot 预览器 `tools/fastboot_ui_sim/web/index.html` 与模块 WebUI 完全独立。
+- 静态入口与语言包：`android_ota/module_template/webroot/{index.html,i18n.js,logo.svg,locales/en.js,locales/zh-CN.js}`（不进入 WSL2 `$WORK_DIR`，由 `build_module.sh` 原地打包）。
+- Miuix Vue 源码：`android_ota/webui_src/`（基于 Vue 3 + `miuix-vue` + Vite，通过 `package-lock.json` 锁定依赖版本）。构建产物 `webroot/miuix/miuix-ui.{js,css}` 已在 `.gitignore` 排除且不再入库，由 `android_ota/build_module.sh` 在 WSL2（依赖由 `scripts/setup_wsl_env.sh` 准备的 Linux 原生 Node.js >= 20，并在 `$WORK_DIR/webui_build/` ext4 缓存 `node_modules`）或 GitHub Actions（`actions/setup-node@v4`）构建期实时经 `npm ci && npm run build` 编译并注入打包目录。注意宿主机 Fastboot 预览器 `tools/fastboot_ui_sim/web/index.html` 与模块 WebUI 完全独立。
 
 必须遵守的硬门禁：
 

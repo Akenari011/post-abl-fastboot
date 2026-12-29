@@ -69,6 +69,52 @@ if [[ -z "$CC" || -z "$CXX" ]]; then
 fi
 echo "Using NDK compilers: $CC (revision: ${ACTUAL_NDK_REVISION:-unknown})"
 
+discover_linux_node_bin() {
+    local candidates=()
+    local work_root="${WORK_DIR:-$HOME/edkii_tb522_work}"
+    if [[ -n "${NODE_BIN:-}" ]]; then
+        candidates+=("$NODE_BIN")
+    fi
+    if [[ -d "${work_root}/node/bin" ]]; then
+        candidates+=("${work_root}/node/bin")
+    fi
+    if [[ -d "$HOME/.nvm/versions/node" ]]; then
+        while IFS= read -r d; do
+            candidates+=("${d}/bin")
+        done < <(find "$HOME/.nvm/versions/node" -mindepth 1 -maxdepth 1 -type d | sort -rV)
+    fi
+    local IFS=':'
+    for d in $PATH; do
+        [[ -z "$d" ]] && continue
+        # Never pick Windows-mounted Node/npm binaries under /mnt/* inside WSL2
+        case "$d" in
+            /mnt/*) continue ;;
+        esac
+        candidates+=("$d")
+    done
+    local c ver major
+    for c in "${candidates[@]}"; do
+        if [[ -x "${c}/node" && -x "${c}/npm" ]]; then
+            ver="$("${c}/node" -v 2>/dev/null || true)"
+            major="$(echo "$ver" | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')"
+            if [[ -n "$major" && "$major" -ge 20 ]]; then
+                echo "$c"
+                return 0
+            fi
+        fi
+    done
+    return 1
+}
+
+NODE_BIN_DIR="$(discover_linux_node_bin || true)"
+if [[ -z "$NODE_BIN_DIR" || ! -x "${NODE_BIN_DIR}/node" || ! -x "${NODE_BIN_DIR}/npm" ]]; then
+    echo "ERROR: Native Linux Node.js (>= v20) and npm not found (Windows /mnt/* binaries are ignored)." >&2
+    echo "       Run 'bash scripts/setup_wsl_env.sh' in WSL2, install Node.js >= 20 on Linux, or set NODE_BIN." >&2
+    exit 1
+fi
+export PATH="${NODE_BIN_DIR}:${PATH}"
+echo "Using Node.js: ${NODE_BIN_DIR}/node ($(node -v)), npm $(npm -v)"
+
 BUILD_DIR="$SCRIPT_DIR/build"
 STAGE_DIR="$BUILD_DIR/module_stage"
 OUT_DIR="$SCRIPT_DIR/output"
@@ -96,8 +142,8 @@ fi
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR" "$OUT_DIR"
 cp -a "$SCRIPT_DIR/module_template" "$STAGE_DIR"
-rm -rf "$STAGE_DIR/system"
-mkdir -p "$STAGE_DIR/bin" "$STAGE_DIR/lib64" "$STAGE_DIR/webroot"
+rm -rf "$STAGE_DIR/system" "$STAGE_DIR/webroot/miuix"
+mkdir -p "$STAGE_DIR/bin" "$STAGE_DIR/lib64" "$STAGE_DIR/webroot/miuix"
 for legal_file in LICENSE THIRD_PARTY_NOTICES.md; do
     if [[ -f "$REPO_ROOT/$legal_file" ]]; then
         cp -f "$REPO_ROOT/$legal_file" "$STAGE_DIR/$legal_file"
@@ -108,15 +154,37 @@ sed -i "s/^version=.*/version=${MOD_VERSION_NAME}/" "$STAGE_DIR/module.prop"
 sed -i "s/^versionCode=.*/versionCode=${MOD_VERSION_CODE}/" "$STAGE_DIR/module.prop"
 rm -f "$STAGE_DIR/action.sh"
 
+echo "[1/6] Building Miuix WebUI bundle (Vue 3 + miuix-vue)..."
+WEBUI_SRC_DIR="$SCRIPT_DIR/webui_src"
+if [[ ! -f "$WEBUI_SRC_DIR/package.json" || ! -f "$WEBUI_SRC_DIR/package-lock.json" ]]; then
+    echo "ERROR: Missing $WEBUI_SRC_DIR/package.json or package-lock.json" >&2
+    exit 1
+fi
+WEBUI_WORK_DIR="${WEBUI_BUILD_DIR:-${WORK_DIR:-$HOME/edkii_tb522_work}/webui_build}"
+mkdir -p "$WEBUI_WORK_DIR"
+cp -f "$WEBUI_SRC_DIR/package.json" "$WEBUI_SRC_DIR/package-lock.json" "$WEBUI_SRC_DIR/vite.config.mjs" "$WEBUI_WORK_DIR/"
+rm -rf "$WEBUI_WORK_DIR/src"
+cp -a "$WEBUI_SRC_DIR/src" "$WEBUI_WORK_DIR/src"
+LOCK_SHA="$(sha256sum "$WEBUI_WORK_DIR/package-lock.json" | awk '{print $1}')"
+PREV_LOCK_SHA="$(cat "$WEBUI_WORK_DIR/node_modules/.lock_sha256" 2>/dev/null || true)"
+if [[ "$LOCK_SHA" != "$PREV_LOCK_SHA" || ! -x "$WEBUI_WORK_DIR/node_modules/.bin/vite" ]]; then
+    echo "Installing WebUI npm dependencies in $WEBUI_WORK_DIR (lock ${LOCK_SHA:0:12})..."
+    (cd "$WEBUI_WORK_DIR" && npm ci --no-audit --no-fund)
+    printf '%s\n' "$LOCK_SHA" > "$WEBUI_WORK_DIR/node_modules/.lock_sha256"
+else
+    echo "Reusing cached WebUI node_modules in $WEBUI_WORK_DIR (lock ${LOCK_SHA:0:12})"
+fi
+(cd "$WEBUI_WORK_DIR" && WEBUI_OUT_DIR="$STAGE_DIR/webroot/miuix" npm run build)
+
 COMMON_CFLAGS=(-O2 -Wall -Wextra -Werror -fPIE -mbranch-protection=standard -I"$SCRIPT_DIR/src")
 COMMON_LDFLAGS=(-pie)
 
-echo "[1/5] Building pabl_ue_shim (AArch64)..."
+echo "[2/6] Building pabl_ue_shim (AArch64)..."
 "$CC" "${COMMON_CFLAGS[@]}" "${COMMON_LDFLAGS[@]}" \
     "$SCRIPT_DIR/src/pabl_ue_shim.c" \
     -o "$STAGE_DIR/bin/pabl_ue_shim"
 
-echo "[2/5] Building libpabl_ue_hook.so (AArch64)..."
+echo "[3/6] Building libpabl_ue_hook.so (AArch64)..."
 "$CXX" -O2 -Wall -Wextra -Werror -std=c++20 -fPIC -shared -mbranch-protection=standard \
     "$SCRIPT_DIR/src/pabl_ue_hook.cpp" \
     -lbinder_ndk -ldl -llog \
@@ -144,14 +212,14 @@ PABLD_SRCS=(
     "$REPO_ROOT/src_overlay/Platforms/QcomModulePkg/Library/avb/NoAvbStockVbhRecord.c"
 )
 
-echo "[3/5] Building pabld (AArch64)..."
+echo "[4/6] Building pabld (AArch64)..."
 "$CC" "${COMMON_CFLAGS[@]}" "${COMMON_LDFLAGS[@]}" -DPABL_HOST_BUILD=1 -pthread \
     "${PABLD_SRCS[@]}" \
     -I"$REPO_ROOT/src_overlay/Platforms/QcomModulePkg/Include" \
     -ldl -lz \
     -o "$STAGE_DIR/bin/pabld"
 
-echo "[4/5] Building and running host test binaries..."
+echo "[5/6] Building and running host test binaries..."
 clang -O2 -Wall -Wextra -Werror -I"$SCRIPT_DIR/src" \
     "$SCRIPT_DIR/src/test_lossless_roundtrip.c" \
     "$SCRIPT_DIR/src/trailing_boot_host.c" \
@@ -1967,7 +2035,7 @@ for lang, bundle in (("en", en), ("zh-CN", zh)):
 print(f"test_config_policy & i18n_parity & webui_init & list_dir & fetch_url & hot_install & flash_pabl_device: ALL PASSED ({len(en)} locale keys, {len(used_keys)} used keys)")
 PY
 
-echo "[5/5] Verifying ELF symbols & BTI and packaging ZIP..."
+echo "[6/6] Verifying ELF symbols & BTI and packaging ZIP..."
 READELF_BIN="$(command -v llvm-readelf || echo "${NDK_BIN}/llvm-readelf")"
 "$READELF_BIN" -n "$STAGE_DIR/bin/pabl_ue_shim" "$STAGE_DIR/lib64/libpabl_ue_hook.so" "$STAGE_DIR/bin/pabld" | grep -E "File:|BTI|PAC" || true
 "$READELF_BIN" -Ws "$STAGE_DIR/lib64/libpabl_ue_hook.so" | grep "_ZN4aidl7android8hardware4boot13BpBootControl17setActiveBootSlotEi"

@@ -75,7 +75,7 @@ output/
 - 如需绕过派发器直接调试单机固件，亦可直接调用 `scripts/build_device.sh --device <soc>/<device> [--clean | --incremental]`（保留 `BUILD_SOC`、`TARGET_DEVICE`、`BUILD_TARGET`、`BUILD_FLAVOR`、`BUILD_VARIANT`、`GENERATE_UPDATE_JSON`、`EXPORT_PATCH` 等环境变量）。
 
 ```bash
-# 1. 首次初始化 WSL2 构建环境（克隆 mu_aloha_platforms、安装 Python 3.11 依赖与 nuget）
+# 1. 首次初始化 WSL2 构建环境（克隆 mu_aloha_platforms、安装 Python 3.11 依赖、nuget 与 Linux Node.js LTS）
 bash scripts/setup_wsl_env.sh
 
 # 2. 查看全部可用构建目标

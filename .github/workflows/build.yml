@@ -398,6 +398,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang llvm zlib1g-dev python3 curl unzip
 
+      - name: Set up Node.js for WebUI build
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: "android_ota/webui_src/package-lock.json"
+
+      - name: Verify Node.js & npm
+        run: |
+          which node npm
+          node -v
+          npm -v
+
       - name: Check preinstalled pinned Android NDK
         id: check-ndk
         run: |

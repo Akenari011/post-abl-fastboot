@@ -17,6 +17,9 @@ CLO_ABL_COMMIT="${CLO_ABL_COMMIT:-c63d5920b04d93c182adeb764d8befa796406ae6}"
 NUGET_VERSION="${NUGET_VERSION:-8.0.1}"
 NUGET_URL="${NUGET_URL:-https://dist.nuget.org/win-x86-commandline/v${NUGET_VERSION}/nuget.exe}"
 NUGET_SHA256="${NUGET_SHA256:-9d5477e6945035f9200391f20e42446590f8eab173a0fef5dd34c00e6f2e67b7}"
+NODE_VERSION="${NODE_VERSION:-24.24.0}"
+NODE_SHA256_X64="${NODE_SHA256_X64:-e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17}"
+NODE_SHA256_ARM64="${NODE_SHA256_ARM64:-1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31}"
 
 retry_cmd() {
   local attempt=1
@@ -73,6 +76,49 @@ source "${WORK}/venv/bin/activate"
 set -u
 echo "Using python: $(which python3) ($(python3 --version))"
 echo "Using pip: $(which pip)"
+
+# 2.5 Provision pinned Linux Node.js LTS (for Android OTA Bridge WebUI Vite build)
+has_linux_node24() {
+  local IFS=':' d ver major
+  for d in "${WORK}/node/bin" $PATH; do
+    [[ -z "$d" ]] && continue
+    case "$d" in
+      /mnt/*) continue ;;
+    esac
+    if [ -x "${d}/node" ] && [ -x "${d}/npm" ]; then
+      ver="$("${d}/node" -v 2>/dev/null || true)"
+      major="$(echo "$ver" | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')"
+      if [ -n "$major" ] && [ "$major" -ge 24 ]; then
+        echo "Using Linux Node.js: ${d}/node (${ver})"
+        return 0
+      fi
+    fi
+  done
+  return 1
+}
+
+if ! has_linux_node24; then
+  case "$(uname -m)" in
+    x86_64)  NODE_ARCH="x64";   NODE_SHA256="${NODE_SHA256_X64}" ;;
+    aarch64) NODE_ARCH="arm64"; NODE_SHA256="${NODE_SHA256_ARM64}" ;;
+    *)
+      echo "ERROR: Unsupported Linux arch '$(uname -m)' for portable Node.js provisioning" >&2
+      exit 1
+      ;;
+  esac
+  NODE_TARBALL="node-v${NODE_VERSION}-linux-${NODE_ARCH}.tar.xz"
+  NODE_URL="https://nodejs.org/dist/v${NODE_VERSION}/${NODE_TARBALL}"
+  NODE_TMP="${TMPDIR}/${NODE_TARBALL}"
+  echo "Downloading ${NODE_URL}..."
+  retry_cmd curl -fsSL --retry 3 --retry-delay 5 -o "${NODE_TMP}" "${NODE_URL}"
+  echo "${NODE_SHA256}  ${NODE_TMP}" | sha256sum -c -
+  rm -rf "${WORK}/node" "${WORK}/.node.unpack.tmp"
+  mkdir -p "${WORK}/.node.unpack.tmp"
+  tar -xJf "${NODE_TMP}" -C "${WORK}/.node.unpack.tmp"
+  mv "${WORK}/.node.unpack.tmp/node-v${NODE_VERSION}-linux-${NODE_ARCH}" "${WORK}/node"
+  rm -rf "${WORK}/.node.unpack.tmp" "${NODE_TMP}"
+  echo "Installed pinned Linux Node.js: $("${WORK}/node/bin/node" -v) (npm $(PATH="${WORK}/node/bin:${PATH}" "${WORK}/node/bin/npm" -v))"
+fi
 
 # 3. Clone & pin Project-Aloha/mu_aloha_platforms (+ shallow key submodules) and CodeLinaro ABL baseline
 cd "${WORK}"

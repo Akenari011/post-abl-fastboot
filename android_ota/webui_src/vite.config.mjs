@@ -4,6 +4,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const outDir = process.env.WEBUI_OUT_DIR
+  ? path.resolve(process.env.WEBUI_OUT_DIR)
+  : path.resolve(__dirname, "../module_template/webroot/miuix");
 
 export default defineConfig({
   plugins: [vue()],
@@ -14,7 +17,7 @@ export default defineConfig({
     __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: false
   },
   build: {
-    outDir: path.resolve(__dirname, "../module_template/webroot/miuix"),
+    outDir,
     emptyOutDir: true,
     cssCodeSplit: false,
     sourcemap: false,

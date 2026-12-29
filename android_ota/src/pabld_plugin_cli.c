@@ -1036,7 +1036,9 @@ int pabld_cmd_plugins(int argc, char **argv)
         pabl_plugin_install_result_t ires;
         char err[384] = {0};
         if (pabl_plugin_install_zip(pp, zip_path, slot, byname_dir,
-                                    pabld_cfg()->effective_device_key, &ires, err, sizeof(err)) != 0) {
+                                    pabld_cfg()->effective_device_key,
+                                    pabld_get_effective_locale(),
+                                    &ires, err, sizeof(err)) != 0) {
             fprintf(stderr, "plugins install: %s\n", err[0] ? err : "failed");
             return 1;
         }
@@ -1097,7 +1099,7 @@ int pabld_cmd_plugins(int argc, char **argv)
 
 int pabld_cmd_notify(int argc, char **argv)
 {
-    const char *title = "PABL-FB OTA Bridge";
+    const char *title = NULL;
     const char *tag = NULL;
     const char *cmd_bin = NULL;
     uint32_t uid = PABL_NOTIFY_DEFAULT_UID;
@@ -1146,10 +1148,15 @@ int pabld_cmd_notify(int argc, char **argv)
         return 1;
     }
 
+    const char *eff_title = (title && title[0])
+                                ? title
+                                : pabl_i18n_lookup(pabld_resolve_live_core_lang(),
+                                                   PABL_I18N_NOTIFY_DEFAULT_TITLE);
+
     int ctl_fd = parse_ctl_fd_from_env();
     if (ctl_fd >= 0 && !force_sync && !cmd_bin && uid == PABL_NOTIFY_DEFAULT_UID) {
-        char clean_title[97], clean_body[361];
-        pabl_plugin_sanitize_line(title, clean_title, sizeof(clean_title));
+        char clean_title[97], clean_body[512];
+        pabl_plugin_sanitize_line(eff_title, clean_title, sizeof(clean_title));
         pabl_plugin_sanitize_line(body, clean_body, sizeof(clean_body));
         char *tb64 = pabl_b64_encode_alloc((const uint8_t *)clean_title, strlen(clean_title));
         if (!tb64) return 1;
@@ -1165,7 +1172,7 @@ int pabld_cmd_notify(int argc, char **argv)
     }
 
     char err[256] = {0};
-    if (pabl_send_shell_notification(title, body, tag, uid, force, cmd_bin, err, sizeof(err)) != 0) {
+    if (pabl_send_shell_notification(eff_title, body, tag, uid, force, cmd_bin, err, sizeof(err)) != 0) {
         fprintf(stderr, "notify: %s\n", err[0] ? err : "failed");
         return 1;
     }

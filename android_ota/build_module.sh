@@ -154,6 +154,13 @@ sed -i "s/^version=.*/version=${MOD_VERSION_NAME}/" "$STAGE_DIR/module.prop"
 sed -i "s/^versionCode=.*/versionCode=${MOD_VERSION_CODE}/" "$STAGE_DIR/module.prop"
 rm -f "$STAGE_DIR/action.sh"
 
+GEN_DIR="$BUILD_DIR/generated"
+mkdir -p "$GEN_DIR"
+python3 "$SCRIPT_DIR/i18n/gen_i18n.py" \
+    --input "$SCRIPT_DIR/i18n/messages.json" \
+    --c-header "$GEN_DIR/pabld_i18n_gen.h" \
+    --sh-out "$STAGE_DIR/i18n.sh"
+
 echo "[1/6] Building Miuix WebUI bundle (Vue 3 + miuix-vue)..."
 WEBUI_SRC_DIR="$SCRIPT_DIR/webui_src"
 if [[ ! -f "$WEBUI_SRC_DIR/package.json" || ! -f "$WEBUI_SRC_DIR/package-lock.json" ]]; then
@@ -176,7 +183,7 @@ else
 fi
 (cd "$WEBUI_WORK_DIR" && WEBUI_OUT_DIR="$STAGE_DIR/webroot/miuix" npm run build)
 
-COMMON_CFLAGS=(-O2 -Wall -Wextra -Werror -fPIE -mbranch-protection=standard -I"$SCRIPT_DIR/src")
+COMMON_CFLAGS=(-O2 -Wall -Wextra -Werror -fPIE -mbranch-protection=standard -I"$SCRIPT_DIR/src" -I"$GEN_DIR")
 COMMON_LDFLAGS=(-pie)
 
 echo "[2/6] Building pabl_ue_shim (AArch64)..."
@@ -255,7 +262,7 @@ clang -O2 -Wall -Wextra -Werror -I"$SCRIPT_DIR/src" \
     "$SCRIPT_DIR/src/pabld_util.c" \
     "$SCRIPT_DIR/src/crypto_util.c" \
     -o "$BUILD_DIR/test_pabld_util"
-clang -O2 -Wall -Wextra -Werror -I"$SCRIPT_DIR/src" \
+clang -O2 -Wall -Wextra -Werror -I"$SCRIPT_DIR/src" -I"$GEN_DIR" \
     "$SCRIPT_DIR/src/test_pabld_config.c" \
     "$SCRIPT_DIR/src/pabld_config.c" \
     "$SCRIPT_DIR/src/pabld_util.c" \
@@ -264,7 +271,7 @@ clang -O2 -Wall -Wextra -Werror -I"$SCRIPT_DIR/src" \
     "$SCRIPT_DIR/src/crypto_util.c" \
     -pthread \
     -o "$BUILD_DIR/test_pabld_config"
-clang -O2 -Wall -Wextra -Werror -DPABL_HOST_BUILD=1 -I"$SCRIPT_DIR/src" \
+clang -O2 -Wall -Wextra -Werror -DPABL_HOST_BUILD=1 -I"$SCRIPT_DIR/src" -I"$GEN_DIR" \
     -I"$REPO_ROOT/src_overlay/Platforms/QcomModulePkg/Include" \
     "$SCRIPT_DIR/src/test_pabld_baseline.c" \
     "$SCRIPT_DIR/src/pabld_baseline.c" \
@@ -280,7 +287,7 @@ clang -O2 -Wall -Wextra -Werror -DPABL_HOST_BUILD=1 -I"$SCRIPT_DIR/src" \
     "$REPO_ROOT/src_overlay/Platforms/QcomModulePkg/Library/avb/NoAvbStockVbhRecord.c" \
     -pthread -ldl -lz \
     -o "$BUILD_DIR/test_pabld_baseline"
-clang -O2 -Wall -Wextra -Werror -DPABL_HOST_BUILD=1 -I"$SCRIPT_DIR/src" \
+clang -O2 -Wall -Wextra -Werror -DPABL_HOST_BUILD=1 -I"$SCRIPT_DIR/src" -I"$GEN_DIR" \
     -I"$REPO_ROOT/src_overlay/Platforms/QcomModulePkg/Include" \
     "$SCRIPT_DIR/src/test_pabld_daemon_ota.c" \
     "$SCRIPT_DIR/src/pabld_daemon.c" \
@@ -302,7 +309,7 @@ clang -O2 -Wall -Wextra -Werror -DPABL_HOST_BUILD=1 -I"$SCRIPT_DIR/src" \
     "$REPO_ROOT/src_overlay/Platforms/QcomModulePkg/Library/avb/NoAvbStockVbhRecord.c" \
     -pthread -ldl -lz \
     -o "$BUILD_DIR/test_pabld_daemon_ota"
-clang -O2 -Wall -Wextra -Werror -DPABL_HOST_BUILD=1 -I"$SCRIPT_DIR/src" \
+clang -O2 -Wall -Wextra -Werror -DPABL_HOST_BUILD=1 -I"$SCRIPT_DIR/src" -I"$GEN_DIR" \
     -I"$REPO_ROOT/src_overlay/Platforms/QcomModulePkg/Include" \
     "$SCRIPT_DIR/src/test_pabld_misc_cli.c" \
     "$SCRIPT_DIR/src/pabld_status_cli.c" \
@@ -324,7 +331,7 @@ clang -O2 -Wall -Wextra -Werror -DPABL_HOST_BUILD=1 -I"$SCRIPT_DIR/src" \
     "$REPO_ROOT/src_overlay/Platforms/QcomModulePkg/Library/avb/NoAvbStockVbhRecord.c" \
     -pthread -ldl -lz \
     -o "$BUILD_DIR/test_pabld_misc_cli"
-clang -O2 -Wall -Wextra -Werror -DPABL_HOST_BUILD=1 -I"$SCRIPT_DIR/src" \
+clang -O2 -Wall -Wextra -Werror -DPABL_HOST_BUILD=1 -I"$SCRIPT_DIR/src" -I"$GEN_DIR" \
     "${PABLD_SRCS[@]}" \
     -I"$REPO_ROOT/src_overlay/Platforms/QcomModulePkg/Include" \
     -pthread -ldl -lz \
@@ -2084,7 +2091,123 @@ for lang, bundle in (("en", en), ("zh-CN", zh)):
         f"Expected installed-slot mismatch rejection, got rc={r_spoof.returncode} err={r_spoof.stderr!r}"
     )
 
-print(f"test_config_policy & i18n_parity & webui_init & list_dir & fetch_url & hot_install & flash_pabl_device: ALL PASSED ({len(en)} locale keys, {len(used_keys)} used keys)")
+# End-to-end core i18n parity, locale priority, PABL_LOCALE plugin passthrough, and POSIX sh helper tests
+core_i18n_path = os.path.join(script_dir, "i18n", "messages.json")
+with open(core_i18n_path, encoding="utf-8") as cf:
+    core_i18n = json.load(cf)["messages"]
+shell_defined = {k for k, v in core_i18n.items() if v["target"] == "shell"}
+c_defined = {
+    "PABL_I18N_" + re.sub(r"[^A-Za-z0-9]+", "_", k).upper()
+    for k, v in core_i18n.items() if v["target"] == "c"
+}
+shell_used = set(re.findall(r'\bpabl_t\s+([a-z0-9_.]+)', cust_txt + "\n" + hot_txt))
+assert shell_used == shell_defined, (
+    f"Shell i18n mismatch: missing={shell_used - shell_defined} unused={shell_defined - shell_used}"
+)
+c_used = set()
+for cfn in glob.glob(os.path.join(script_dir, "src", "*.c")):
+    if os.path.basename(cfn).startswith("test_"):
+        continue
+    ctxt = open(cfn, encoding="utf-8").read()
+    c_used |= set(re.findall(r'\bPABL_I18N_[A-Z0-9_]+\b', ctxt))
+c_used.discard("PABL_I18N_COUNT")
+assert c_used == c_defined, (
+    f"C i18n mismatch: missing={c_used - c_defined} unused={c_defined - c_used}"
+)
+
+# POSIX sh syntax validation for generated i18n.sh, customize.sh, hotinstall.sh
+for sh_f in ("i18n.sh", "customize.sh", "hotinstall.sh"):
+    subprocess.run(["sh", "-n", os.path.join(stage_dir, sh_f)], check=True, capture_output=True, text=True)
+
+# Verify config-set --locale, locale CLI priority, localized default notify title, and PABL_LOCALE passthrough
+with tempfile.TemporaryDirectory() as loc_td:
+    loc_mod = os.path.join(loc_td, "mod")
+    loc_data = os.path.join(loc_td, "data")
+    loc_run = os.path.join(loc_td, "run")
+    os.makedirs(loc_mod, exist_ok=True)
+    os.makedirs(loc_data, exist_ok=True)
+    os.makedirs(loc_run, exist_ok=True)
+    loc_cfg_path = os.path.join(loc_data, "config.conf")
+    loc_env = {
+        **os.environ,
+        "PABL_MOD_DIR": loc_mod,
+        "PABL_DATA_DIR": loc_data,
+        "PABL_RUN_DIR": loc_run,
+        "PABL_HOST_TEST": "1",
+    }
+    loc_env.pop("PABL_TEST_SYS_LOCALE", None)
+
+    # Default -> en-US
+    r_def_loc = subprocess.run([pabld_host, "locale"], env=loc_env, capture_output=True, text=True, check=True).stdout.strip()
+    assert r_def_loc == "en-US", r_def_loc
+    # System fallback -> ja-JP (preserved raw BCP-47)
+    ja_env = {**loc_env, "PABL_TEST_SYS_LOCALE": "ja_jp"}
+    r_ja_loc = subprocess.run([pabld_host, "locale"], env=ja_env, capture_output=True, text=True, check=True).stdout.strip()
+    assert r_ja_loc == "ja-JP", r_ja_loc
+    # Explicit config.conf overrides system locale
+    subprocess.run([pabld_host, "config-set", "--config-file", loc_cfg_path, "--locale", "zh_cn"],
+                   env=ja_env, capture_output=True, text=True, check=True)
+    r_zh_loc = subprocess.run([pabld_host, "locale"], env=ja_env, capture_output=True, text=True, check=True).stdout.strip()
+    assert r_zh_loc == "zh-CN", r_zh_loc
+    cg_loc = json.loads(subprocess.run([pabld_host, "config-get", "--json", "--config-file", loc_cfg_path],
+                                       env=ja_env, capture_output=True, text=True, check=True).stdout)
+    assert cg_loc["locale"] == "zh-CN" and cg_loc["effective_locale"] == "zh-CN", cg_loc
+
+    # Default notify title follows config locale (zh-CN vs en-US)
+    loc_nlog = os.path.join(loc_td, "n.log")
+    loc_ncmd = os.path.join(loc_td, "ncmd.sh")
+    with open(loc_ncmd, "w", encoding="utf-8") as nf:
+        nf.write(f"#!/bin/sh\nfor a in \"$@\"; do printf '%s|' \"$a\"; done >> \"{loc_nlog}\"\nprintf '\\n' >> \"{loc_nlog}\"\n")
+    os.chmod(loc_ncmd, 0o755)
+    subprocess.run([pabld_host, "notify", "--cmd", loc_ncmd, "--force", "hello"], env=ja_env, check=True, capture_output=True, text=True)
+    subprocess.run([pabld_host, "config-set", "--config-file", loc_cfg_path, "--locale", "auto"], env=ja_env, check=True, capture_output=True, text=True)
+    subprocess.run([pabld_host, "notify", "--cmd", loc_ncmd, "--force", "hello"], env=ja_env, check=True, capture_output=True, text=True)
+    n_out_lines = open(loc_nlog, encoding="utf-8").read().splitlines()
+    assert "PABL-FB OTA 桥接" in n_out_lines[0], n_out_lines[0]
+    assert "PABL-FB OTA Bridge" in n_out_lines[1], n_out_lines[1]
+
+    # Plugin customize.sh & hook.sh receive raw BCP-47 PABL_LOCALE=ja-JP when config is auto & sys is ja_jp
+    loc_zip = os.path.join(loc_td, "loc_probe.zip")
+    with _zf.ZipFile(loc_zip, "w", _zf.ZIP_DEFLATED) as zf:
+        zf.writestr("pabl-fb-ota-plugin.prop", "id=loc_probe\napi_version=1\nversion=1.0.0\n")
+        zf.writestr("plugin.conf", "api_version=1\nevents=boot_completed\nentry=hook.sh\n")
+        zf.writestr("customize.sh", "#!/system/bin/sh\necho \"CUST_LOCALE=$PABL_LOCALE\"\nexit 0\n")
+        zf.writestr("hook.sh", "#!/system/bin/sh\n\"$PABL_BIN\" plugin-meta --key seen_locale --val \"$PABL_LOCALE\"\nexit 0\n")
+    r_lp_inst = subprocess.run([pabld_host, "plugins", "install", loc_zip, "--no-reload"],
+                               env=ja_env, capture_output=True, text=True, check=True)
+    assert "CUST_LOCALE=ja-JP" in r_lp_inst.stdout, r_lp_inst.stdout
+    subprocess.run([pabld_host, "plugins", "trigger", "boot_completed", "--plugin", "loc_probe", "--slot", "a"],
+                   env=ja_env, capture_output=True, text=True, check=True)
+    lp_list = {p["id"]: p for p in json.loads(subprocess.run(
+        [pabld_host, "plugins", "list", "--json"], env=ja_env, capture_output=True, text=True, check=True
+    ).stdout)}
+    assert lp_list["loc_probe"]["state"]["meta"]["seen_locale"] == "ja-JP", lp_list["loc_probe"]
+
+    # Generated POSIX i18n.sh interpolation (including injection-safety & zh-CN / ja-JP fallback)
+    i18n_sh = os.path.join(stage_dir, "i18n.sh")
+    sh_probe = subprocess.run(
+        ["sh", "-c",
+         f'. "{i18n_sh}"; '
+         f'pabl_i18n_init "{pabld_host}" "{loc_cfg_path}"; '
+         f'printf "LOC=%s|CORE=%s|MSG=%s\\n" "$PABL_LOCALE" "$PABL_CORE_LANG" '
+         f'"$(pabl_t inst.hot_reason_arch "1" \'{{2}} %s $(id)\' "3")"'],
+        env=ja_env, capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    assert sh_probe == "LOC=ja-JP|CORE=en-US|MSG=archVer changed (running=1 installed={2} %s $(id) new=3)", sh_probe
+
+    subprocess.run([pabld_host, "config-set", "--config-file", loc_cfg_path, "--locale", "zh-CN"],
+                   env=ja_env, check=True, capture_output=True, text=True)
+    sh_probe_zh = subprocess.run(
+        ["sh", "-c",
+         f'. "{i18n_sh}"; '
+         f'pabl_i18n_init "{pabld_host}" "{loc_cfg_path}"; '
+         f'printf "LOC=%s|CORE=%s|MSG=%s\\n" "$PABL_LOCALE" "$PABL_CORE_LANG" '
+         f'"$(pabl_t inst.installing)"'],
+        env=ja_env, capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    assert sh_probe_zh == "LOC=zh-CN|CORE=zh-CN|MSG=- 正在安装 PABL-FB OTA 桥接模块", sh_probe_zh
+
+print(f"test_config_policy & i18n_parity & core_i18n & webui_init & list_dir & fetch_url & hot_install & flash_pabl_device: ALL PASSED ({len(en)} webui keys, {len(core_i18n)} core keys)")
 PY
 
 echo "[6/6] Verifying ELF symbols & BTI and packaging ZIP..."
@@ -2102,7 +2225,7 @@ fi
 chmod 0755 "$STAGE_DIR/bin/pabld" "$STAGE_DIR/bin/pabl_ue_shim" \
     "$STAGE_DIR/hotinstall.sh" "$STAGE_DIR/post-fs-data.sh" "$STAGE_DIR/service.sh" \
     "$STAGE_DIR/customize.sh" "$STAGE_DIR/uninstall.sh"
-chmod 0644 "$STAGE_DIR/lib64/libpabl_ue_hook.so" "$STAGE_DIR/module.prop" "$STAGE_DIR/sepolicy.rule"
+chmod 0644 "$STAGE_DIR/lib64/libpabl_ue_hook.so" "$STAGE_DIR/module.prop" "$STAGE_DIR/sepolicy.rule" "$STAGE_DIR/i18n.sh"
 for legal_file in LICENSE THIRD_PARTY_NOTICES.md; do
     if [[ -f "$STAGE_DIR/$legal_file" ]]; then
         chmod 0644 "$STAGE_DIR/$legal_file"
@@ -2138,6 +2261,7 @@ with zipfile.ZipFile(out, 'r') as zf:
         'bin/pabld',
         'bin/pabl_ue_shim',
         'lib64/libpabl_ue_hook.so',
+        'i18n.sh',
         'hotinstall.sh',
         'plugins/ksud_init_boot/plugin.conf',
         'plugins/ksud_init_boot/hook.sh',

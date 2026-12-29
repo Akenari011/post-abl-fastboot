@@ -24,7 +24,7 @@ static void print_usage(const char *prog)
             "rebuild-vbh [--dry-run|--apply|--restore] [--force] [--slot active|a|b] [--json]|"
             "update-prop|clear-error|verify-boot <path>|"
             "init-baseline ...|restore-init-boot [--force] [--no-reload]|"
-            "config-get [--json]|config-set ...|config-set-url <url>|webui-init [--json] [--include-status]|"
+            "config-get [--json]|config-set ...|config-set-url <url>|locale [--config-file <path>]|webui-init [--json] [--include-status]|"
             "update-hint-get|update-hint-set|update-hint-dismiss|update-hint-clear|"
             "sync-rtc-anchor [--force]|boot-splash-set <executing|state-warn|0|1>|reboot-pabl [--no-reboot] [--force]|reboot-system [--no-reboot]|"
             "list-dir [--json] [--all] [path]|stage-b64 ...|flash-pabl <img_path>|"
@@ -36,6 +36,7 @@ static void print_usage(const char *prog)
 int main(int argc, char **argv)
 {
     pabl_event_bus_set_logger(pabld_log_msg);
+    pabl_notify_set_lang_fn(pabld_resolve_live_core_lang);
     pabld_ensure_plugin_paths_init((argc > 0) ? argv[0] : NULL);
 
     if (argc < 2) {
@@ -113,6 +114,7 @@ int main(int argc, char **argv)
     if (strcmp(sub, "restore-init-boot") == 0) return pabld_cmd_restore_init_boot(argc, argv);
     if (strcmp(sub, "config-get") == 0) return pabld_cmd_config_get(argc, argv);
     if (strcmp(sub, "config-set") == 0) return pabld_cmd_config_set(argc, argv);
+    if (strcmp(sub, "locale") == 0) return pabld_cmd_locale(argc, argv);
     if (strcmp(sub, "webui-init") == 0) return pabld_cmd_webui_init(argc, argv);
     if (strcmp(sub, "list-dir") == 0) return pabld_cmd_list_dir(argc, argv);
     if (strcmp(sub, "update-hint-get") == 0) return pabld_cmd_update_hint_get(argc, argv);

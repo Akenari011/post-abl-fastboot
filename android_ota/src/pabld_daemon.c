@@ -555,20 +555,21 @@ static int handle_plugin_set_enabled_line(const char *args, char *resp, size_t r
 static void handle_boot_completed_once(void)
 {
     if (__atomic_exchange_n(&g_boot_completed_fired, 1, __ATOMIC_ACQ_REL) == 0 && g_running) {
+        pabl_core_lang_t nlang = pabld_resolve_live_core_lang();
         pabl_gpt_layout_t layout = pabld_detect_runtime_gpt_layout();
         const char *mig_notice = PABL_WORK_DIR "/gpt_migrated.notice";
         if (layout == PABL_GPT_LAYOUT_LEGACY_HOLE) {
             (void)pabl_send_shell_notification_async(
-                "PABL-FB GPT Migration Required",
-                "Legacy hole GPT detected. Run `pabld migrate-gpt --apply` (or `fastboot oem migrate-gpt`) and reboot to switch to renamed partitions (xbmeta_a/qvmfw).",
+                pabl_i18n_lookup(nlang, PABL_I18N_NOTIFY_GPT_MIGRATE_REQ_TITLE),
+                pabl_i18n_lookup(nlang, PABL_I18N_NOTIFY_GPT_MIGRATE_REQ_BODY),
                 "pabl_gpt_migrate",
                 PABL_NOTIFY_DEFAULT_UID, 0, NULL);
             pabld_log_msg("WARN", "Queued boot notification: legacy hole GPT requires migration & reboot");
         } else if (layout == PABL_GPT_LAYOUT_RENAMED && access(mig_notice, F_OK) == 0) {
             unlink(mig_notice);
             (void)pabl_send_shell_notification_async(
-                "PABL-FB GPT Migrated",
-                "LUN4 GPT migrated to zero-hole renamed layout (xbmeta_a/qvmfw). Legacy backup saved under /data/adb/pabl_ota/backups.",
+                pabl_i18n_lookup(nlang, PABL_I18N_NOTIFY_GPT_MIGRATED_TITLE),
+                pabl_i18n_lookup(nlang, PABL_I18N_NOTIFY_GPT_MIGRATED_BODY),
                 "pabl_gpt_migrate",
                 PABL_NOTIFY_DEFAULT_UID, 0, NULL);
             pabld_log_msg("INFO", "Queued boot notification: LUN4 GPT migration completed");
@@ -589,8 +590,8 @@ static void handle_boot_completed_once(void)
                 if (strcmp(cur_fp, prev_fp) != 0) {
                     (void)pabld_write_kv_meta(PABL_VBH_NOTIFY_STATE_PATH, "%s\n", cur_fp);
                     (void)pabl_send_shell_notification_async(
-                        "PABL-FB VBHash Notice",
-                        "Active ROM disabled AVB or lacks a valid VBHash chain (empty/zero digest). Open PABL-FB OTA Bridge WebUI to rebuild VBHash.",
+                        pabl_i18n_lookup(nlang, PABL_I18N_NOTIFY_VBH_REBUILD_TITLE),
+                        pabl_i18n_lookup(nlang, PABL_I18N_NOTIFY_VBH_REBUILD_BODY),
                         "pabl_vbh_rebuild",
                         PABL_NOTIFY_DEFAULT_UID, 0, NULL);
                     pabld_log_msg("WARN",
@@ -1692,6 +1693,7 @@ int pabld_run_daemon(int argc, char **argv)
     }
 
     (void)chdir("/");
+    pabl_notify_set_lang_fn(pabld_resolve_live_core_lang);
     pabld_ensure_dirs();
     (void)pabld_cleanup_preinit_fstab_mounts();
     pabld_load_config();

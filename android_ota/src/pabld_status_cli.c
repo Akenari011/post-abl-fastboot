@@ -180,15 +180,37 @@ void pabld_emit_config_json_body(const char *cfg_path, int cfg_exists, int slot)
     printf("\"recovery_stock_sha256\":"); pabld_print_json_escaped(rec_stock_sha); printf(",");
     printf("\"check_oem_pubkey\":%s,", cfg->check_oem_pubkey ? "true" : "false");
     printf("\"use_pinned_pabl_fb\":%s,", cfg->use_pinned_pabl_fb ? "true" : "false");
+    printf("\"locale\":"); pabld_print_json_escaped(cfg->locale[0] ? cfg->locale : "auto"); printf(",");
+    printf("\"effective_locale\":"); pabld_print_json_escaped(pabld_get_effective_locale()); printf(",");
     printf("\"manifest_url\":"); pabld_print_json_escaped(cfg->update_manifest_url); printf(",");
     printf("\"plugins\":"); pabld_emit_plugins_json_array();
     printf("}");
 }
 
+int pabld_cmd_locale(int argc, char **argv)
+{
+    char def_path[PATH_MAX];
+    pabld_default_config_path(def_path, sizeof(def_path));
+    const char *cfg_path = def_path;
+    for (int i = 2; i < argc; i++) {
+        if (strcmp(argv[i], "--config-file") == 0 && i + 1 < argc) {
+            cfg_path = argv[++i];
+        } else {
+            fprintf(stderr, "Usage: %s locale [--config-file <path>]\n", argv[0]);
+            return 1;
+        }
+    }
+    pabld_refresh_locale_from_config(cfg_path);
+    printf("%s\n", pabld_get_effective_locale());
+    return 0;
+}
+
 int pabld_cmd_config_get(int argc, char **argv)
 {
     int json_out = 0;
-    const char *cfg_path = PABL_CONFIG_PATH;
+    char def_path[PATH_MAX];
+    pabld_default_config_path(def_path, sizeof(def_path));
+    const char *cfg_path = def_path;
     for (int i = 2; i < argc; i++) {
         if (strcmp(argv[i], "--json") == 0) {
             json_out = 1;
@@ -239,6 +261,8 @@ int pabld_cmd_config_get(int argc, char **argv)
     printf("KSUD Patch OTA         : %d (kmi=%s, detected=%s)\n",
            cfg->ksud_patch_ota ? 1 : 0, cfg->ksud_kmi,
            detected_kmi[0] ? detected_kmi : "unknown");
+    printf("Locale                 : %s (effective=%s)\n",
+           cfg->locale[0] ? cfg->locale : "auto", pabld_get_effective_locale());
     printf("Manifest URL           : %s\n", cfg->update_manifest_url);
     return 0;
 }
@@ -247,7 +271,9 @@ static void emit_status_report(FILE *out);
 
 int pabld_cmd_webui_init(int argc, char **argv)
 {
-    const char *cfg_path = PABL_CONFIG_PATH;
+    char def_path[PATH_MAX];
+    pabld_default_config_path(def_path, sizeof(def_path));
+    const char *cfg_path = def_path;
     const char *misc_override = NULL;
     int include_vbh = 1;
     int include_status = 0;
@@ -276,7 +302,7 @@ int pabld_cmd_webui_init(int argc, char **argv)
     int slot = pabld_detect_active_slot();
 
     printf("{\"capabilities\":{\"vbh\":true,\"include_status\":true,"
-           "\"plugins_batch\":true,\"daemon_batch\":true,\"async_reload\":true},\"state\":");
+           "\"plugins_batch\":true,\"daemon_batch\":true,\"async_reload\":true,\"locale\":true},\"state\":");
     (void)pabld_emit_update_hint_json_body(misc_override, slot);
     printf(",\"config\":");
     pabld_emit_config_json_body(cfg_path, cfg_exists, slot);
@@ -590,7 +616,10 @@ int pabld_cmd_config_set(int argc, char **argv)
     const char *patch_ota_arg = NULL;
     const char *kmi_arg = NULL;
     const char *url_arg = NULL;
-    const char *cfg_path = PABL_CONFIG_PATH;
+    const char *locale_arg = NULL;
+    char def_path[PATH_MAX];
+    pabld_default_config_path(def_path, sizeof(def_path));
+    const char *cfg_path = def_path;
     int no_reload = 0;
     int sync_reload = 0;
     int skip_part_check = 0;
@@ -606,6 +635,8 @@ int pabld_cmd_config_set(int argc, char **argv)
             kmi_arg = argv[++i];
         } else if (strcmp(argv[i], "--manifest-url") == 0 && i + 1 < argc) {
             url_arg = argv[++i];
+        } else if (strcmp(argv[i], "--locale") == 0 && i + 1 < argc) {
+            locale_arg = argv[++i];
         } else if (strcmp(argv[i], "--config-file") == 0 && i + 1 < argc) {
             cfg_path = argv[++i];
             no_reload = 1;
@@ -622,11 +653,11 @@ int pabld_cmd_config_set(int argc, char **argv)
         }
     }
 
-    if (!pinned_arg && !restore_ib_arg && !patch_ota_arg && !kmi_arg && !url_arg) {
+    if (!pinned_arg && !restore_ib_arg && !patch_ota_arg && !kmi_arg && !url_arg && !locale_arg) {
         fprintf(stderr,
                 "Usage: %s config-set [--pinned-partitions <csv|none>] "
                 "[--ksud-restore-init-boot <0|1>] [--ksud-patch-ota <0|1>] "
-                "[--ksud-kmi <auto|kmi>] [--manifest-url <url>] "
+                "[--ksud-kmi <auto|kmi>] [--manifest-url <url>] [--locale <auto|bcp47>] "
                 "[--no-reload] [--skip-part-check] [--config-file <path>]\n",
                 argv[0]);
         return 1;
@@ -634,6 +665,7 @@ int pabld_cmd_config_set(int argc, char **argv)
 
     char err[256] = {0};
     char normalized_pinned[512] = {0};
+    char normalized_locale[32] = {0};
     const char *keys[8];
     const char *vals[8];
     size_t kv_cnt = 0;
@@ -707,6 +739,17 @@ int pabld_cmd_config_set(int argc, char **argv)
         }
         keys[kv_cnt] = "update_manifest_url";
         vals[kv_cnt] = url_arg;
+        kv_cnt++;
+    }
+
+    if (locale_arg) {
+        if (pabld_validate_locale_setting(locale_arg, normalized_locale,
+                                          sizeof(normalized_locale), err, sizeof(err)) != 0) {
+            fprintf(stderr, "config-set: %s\n", err);
+            return 1;
+        }
+        keys[kv_cnt] = "locale";
+        vals[kv_cnt] = normalized_locale;
         kv_cnt++;
     }
 

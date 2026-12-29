@@ -45,13 +45,18 @@ watch(
   }
 );
 
-const localeItems = computed(() => props.snap.locales.map((l) => l.label));
+const localeDefs = computed(() => [
+  { code: "auto", label: t("header.langAuto") },
+  ...props.snap.locales.map((l) => ({ code: l.code, label: l.label }))
+]);
+const localeItems = computed(() => localeDefs.value.map((l) => l.label));
 const localeIdx = computed(() => {
-  const idx = props.snap.locales.findIndex((l) => l.code === props.snap.locale);
+  const pref = props.snap.localePref || props.snap.locale || "auto";
+  const idx = localeDefs.value.findIndex((l) => l.code === pref);
   return idx >= 0 ? idx : 0;
 });
 function onLocalePick(idx) {
-  const item = props.snap.locales[idx];
+  const item = localeDefs.value[idx];
   if (item) props.bridge.setLocale(item.code);
 }
 

@@ -6,6 +6,7 @@ window.PablI18n.register("en", {
   "header.tagline": "The Fastboot runs after your stock ABL",
   "header.langLabel": "Language:",
   "header.langAria": "Select display language",
+  "header.langAuto": "Follow System",
 
   "theme.label": "Theme:",
   "theme.aria": "Select UI theme",

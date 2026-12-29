@@ -24,8 +24,9 @@
 | `pabld update-prop` | 立即重新计算并原子更新 `module.prop` 的动态 `description=` 行。 |
 | `pabld clear-error` | 清除持久化错误摘要 `/data/adb/pabl_ota/last_error.txt` 并刷新状态描述。 |
 | `pabld config-get [--json] [--config-file <path>]` | 读取当前策略配置、`pinned/` 与 `stock/` 状态、设备可用预设分区及 `init_boot` 只读影子状态。 |
-| `pabld config-set [--pinned-partitions <csv\|none>] [--ksud-restore-init-boot <0\|1>] [--ksud-patch-ota <0\|1>] [--ksud-kmi <auto\|kmi>] [--manifest-url <url>] [--no-reload] [--sync-reload] [--skip-part-check]` | 校验并原子写入 `config.conf`；默认自动抓取新增固定分区并通知守护进程异步合并热重载（`--sync-reload` 改为同步等待）。 |
+| `pabld config-set [--pinned-partitions <csv\|none>] [--ksud-restore-init-boot <0\|1>] [--ksud-patch-ota <0\|1>] [--ksud-kmi <auto\|kmi>] [--manifest-url <url>] [--locale <auto\|bcp47>] [--no-reload] [--sync-reload] [--skip-part-check]` | 校验并原子写入 `config.conf`；默认自动抓取新增固定分区并通知守护进程异步合并热重载（`--sync-reload` 改为同步等待）。 |
 | `pabld config-set-url <url>` | 校验并原子更新 `config.conf` 中的 `update_manifest_url`。 |
+| `pabld locale [--config-file <path>]` | 按 `config.conf` 显式配置 > Android 系统语言属性 > 默认 `en-US` 优先级输出当前生效的规范化 BCP-47 语言标签（如 `en-US`、`zh-CN`、`ja-JP`），供模块脚本与外部工具读取。 |
 | `pabld capture-pinned [--force] [--reload\|--async-reload]` | 从当前活动槽抓取可工作的固定启动链分区镜像存入 `/data/adb/pabl_ota/pinned/`（不触碰 `stock/`）；可选同步或异步通知守护进程热重载。 |
 | `pabld init-baseline [--slot a\|b] [--stock-abl <p>] [--stock-xbl <p>] [--stock-boot <p>] [--stock-init-boot <p>] [--stock-recovery <p>] [--pinned-recovery <p>] [--stock-part <name> <p>] [--pinned-part <name> <p>] [--stock-is-native-noavb] [--no-capture] [--no-reload]` | 导入纯净原厂基线或第三方 `recovery` 等镜像（按分区尺寸补零对齐、执行脏基线拦截并默认热重载影子）。 |
 | `pabld restore-init-boot [--force] [--no-reload]` | 将活动槽物理 `init_boot` 拷贝至临时文件并调用 `ksud boot-restore` 无损导出原厂镜像至 `stock/slot_<active>/init_boot.img`。 |

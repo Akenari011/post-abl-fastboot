@@ -6,6 +6,7 @@ window.PablI18n.register("zh-CN", {
   "header.tagline": "运行于原厂 ABL 之后的 Fastboot",
   "header.langLabel": "语言：",
   "header.langAria": "选择显示语言",
+  "header.langAuto": "跟随系统",
 
   "theme.label": "主题：",
   "theme.aria": "选择界面主题",

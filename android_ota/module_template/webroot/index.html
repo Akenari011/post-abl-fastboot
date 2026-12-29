@@ -686,7 +686,52 @@ function onLicenseBackdropClick(ev) {
 function toggleLicenseModalLang() {
   var cur = window.PablI18n.getLocale();
   var next = (cur === "zh-CN") ? "en" : "zh-CN";
-  window.PablI18n.setLocale(next, { persist: true });
+  window.PablI18n.setLocale(next, { persist: true, syncBackend: true });
+}
+
+var gBackendLocaleSynced = false;
+
+function persistLocaleToBackend(pref) {
+  if (typeof ksu === "undefined" || (typeof ksu.exec !== "function" && typeof ksu.spawn !== "function")) {
+    return;
+  }
+  if (!window.PablI18n || typeof window.PablI18n.toBackendLocale !== "function") return;
+  var backendVal = window.PablI18n.toBackendLocale(pref);
+  runPabld("config-set --locale " + shQuote(backendVal) + " --no-reload").then(function() {
+    if (gConfig && typeof gConfig === "object") {
+      gConfig.locale = backendVal;
+    }
+  }).catch(function() {
+    /* Ignore on older pabld builds without --locale support */
+  });
+}
+
+function syncLocaleFromBackendConfig(cfg) {
+  if (gBackendLocaleSynced) return;
+  if (!cfg || typeof cfg !== "object" || typeof cfg.locale !== "string") return;
+  if (!window.PablI18n || window.PablI18n.hasQueryLang()) {
+    gBackendLocaleSynced = true;
+    return;
+  }
+  gBackendLocaleSynced = true;
+  var raw = cfg.locale.trim();
+  if (!raw || raw.toLowerCase() === "auto") {
+    if (window.PablI18n.getLocalePref() === "auto" && cfg.effective_locale) {
+      var effMapped = window.PablI18n.normalizeLocale(cfg.effective_locale);
+      if (effMapped && effMapped !== window.PablI18n.getLocale()) {
+        window.PablI18n.setLocale("auto", {
+          persist: false,
+          syncBackend: false,
+          autoFallbackLocale: effMapped
+        });
+      }
+    }
+    return;
+  }
+  var mapped = window.PablI18n.fromBackendLocale(raw);
+  if (mapped && (mapped !== window.PablI18n.getLocalePref() || mapped !== window.PablI18n.getLocale())) {
+    window.PablI18n.setLocale(mapped, { persist: true, syncBackend: false });
+  }
 }
 
 function maybeShowFirstOpenLicenseNotice() {
@@ -2251,6 +2296,7 @@ function loadConfig() {
       var raw = await runPabld("config-get --json");
       var cfg = JSON.parse(raw);
       gConfig = cfg;
+      syncLocaleFromBackendConfig(cfg);
       populateConfigInputs(cfg);
       renderConfigStatus();
     } catch (e) {
@@ -2742,6 +2788,7 @@ function applyCombinedWebuiInit(combined) {
   }
   if (combined.config) {
     gConfig = combined.config;
+    syncLocaleFromBackendConfig(combined.config);
     populateConfigInputs(combined.config);
     renderConfigStatus();
   }
@@ -3508,6 +3555,7 @@ function getPablSnapshot() {
     miuixAvailable: gMiuixMounted,
     i18nSeq: gI18nSeq,
     locale: window.PablI18n ? window.PablI18n.getLocale() : "en",
+    localePref: window.PablI18n ? window.PablI18n.getLocalePref() : "auto",
     locales: window.PablI18n ? window.PablI18n.getSupportedLocales() : [],
     envWarnVisible: gEnvWarnVisible,
     ksuBannerVisible: shouldShowKsuBanner(),
@@ -3625,7 +3673,7 @@ window.PablApp = {
   setUiTheme: setUiTheme,
   setColorMode: setColorMode,
   setLocale: function(code) {
-    return window.PablI18n.setLocale(code, { persist: true });
+    return window.PablI18n.setLocale(code, { persist: true, syncBackend: true });
   },
   setManifestUrl: function(val) {
     var el = document.getElementById("manifest_url");
@@ -3710,7 +3758,12 @@ window.PablApp = {
 };
 
 window.addEventListener("DOMContentLoaded", async function() {
-  window.PablI18n.onChange(renderDynamicUi);
+  window.PablI18n.onChange(function(_loc, pref, opts) {
+    if (opts && opts.syncBackend) {
+      persistLocaleToBackend(pref);
+    }
+    renderDynamicUi();
+  });
   var i18nPromise = window.PablI18n.init(document.getElementById("lang_select"));
 
   gUiColorMode = detectInitialColorMode();

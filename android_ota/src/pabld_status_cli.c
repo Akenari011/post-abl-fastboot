@@ -851,11 +851,16 @@ static void emit_status_report(FILE *out)
         } else if (cfg_state == PABL_CFG_STATE_CORRUPT) {
             fprintf(out, "Primary Boot OS   : CORRUPT (%s)\n", cfg_err);
         } else {
+            uint8_t bs = (misc_cfg.boot_splash_mode < PABL_BOOT_SPLASH_MAX)
+                             ? misc_cfg.boot_splash_mode
+                             : PABL_BOOT_SPLASH_EXECUTING;
             fprintf(out, "Primary Boot OS   : %s%s\n",
                     pabl_primary_boot_name(misc_cfg.primary_boot_esp),
                     (misc_cfg.one_shot_action == PABL_ONESHOT_FASTBOOT_MENU)
                         ? " [one-shot PABL-FB armed]"
                         : "");
+            fprintf(out, "Boot Prompt       : %s (%u)\n",
+                    pabl_boot_splash_name(bs), (unsigned)bs);
         }
     }
 

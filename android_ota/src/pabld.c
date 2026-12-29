@@ -26,7 +26,7 @@ static void print_usage(const char *prog)
             "init-baseline ...|restore-init-boot [--force] [--no-reload]|"
             "config-get [--json]|config-set ...|config-set-url <url>|webui-init [--json] [--include-status]|"
             "update-hint-get|update-hint-set|update-hint-dismiss|update-hint-clear|"
-            "sync-rtc-anchor [--force]|reboot-pabl [--no-reboot] [--force]|reboot-system [--no-reboot]|"
+            "sync-rtc-anchor [--force]|boot-splash-set <executing|state-warn|0|1>|reboot-pabl [--no-reboot] [--force]|reboot-system [--no-reboot]|"
             "list-dir [--json] [--all] [path]|stage-b64 ...|flash-pabl <img_path>|"
             "fetch-url <url> ...|plugins ...|report ...|heartbeat ...|shadow-add ...|"
             "plugin-meta ...|block-backup ...|block-write ...|block-exec-rw ...>\n",
@@ -120,6 +120,7 @@ int main(int argc, char **argv)
     if (strcmp(sub, "update-hint-dismiss") == 0) return pabld_cmd_update_hint_dismiss(argc, argv);
     if (strcmp(sub, "update-hint-clear") == 0) return pabld_cmd_update_hint_clear(argc, argv);
     if (strcmp(sub, "sync-rtc-anchor") == 0) return pabld_cmd_sync_rtc_anchor(argc, argv);
+    if (strcmp(sub, "boot-splash-set") == 0) return pabld_cmd_boot_splash_set(argc, argv);
     if (strcmp(sub, "reboot-pabl") == 0) return pabld_cmd_reboot_pabl(argc, argv);
     if (strcmp(sub, "reboot-system") == 0) return pabld_cmd_reboot_system(argc, argv);
     if (strcmp(sub, "config-set-url") == 0 && argc >= 3) return pabld_cmd_config_set_url(argv[2]);

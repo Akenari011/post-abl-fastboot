@@ -79,6 +79,21 @@ function onColorModePick(idx) {
   props.bridge.setColorMode(key);
 }
 
+const bootSplashItems = computed(() => [
+  t("splash.optExecuting"),
+  t("splash.optStateWarn")
+]);
+const bootSplashIdx = computed(() =>
+  props.snap.bootSplashSupported && props.snap.bootSplashMode === 1 ? 1 : 0
+);
+function onBootSplashPick(idx) {
+  const target = idx === 1 ? 1 : 0;
+  if (!props.snap.bootSplashSupported && target === 1) return;
+  if (target !== props.snap.bootSplashMode) {
+    props.bridge.setBootSplashMode(target);
+  }
+}
+
 function presetSummary(name) {
   const avail = props.snap.config && props.snap.config.available_presets;
   if (!avail || typeof avail[name] !== "boolean") return "";
@@ -262,6 +277,26 @@ function toneSummaryColor(cls) {
         :items="colorModeItems"
         @update:model-value="onColorModePick"
       />
+    </MiuixCard>
+
+    <MiuixSmallTitle class="pabl-small-title" :text="t('splash.title')" />
+    <MiuixCard class="pabl-card-gap">
+      <MiuixDropdownPreference
+        :title="t('splash.modeLabel')"
+        :model-value="bootSplashIdx"
+        :items="bootSplashItems"
+        :disabled="snap.bootSplashBusy || !snap.bootSplashSupported"
+        @update:model-value="onBootSplashPick"
+      />
+      <MiuixDivider />
+      <div class="pabl-card-pad" style="display:flex;flex-direction:column;gap:6px;">
+        <MiuixText type="footnote1" color="#d47600">
+          {{ t("splash.warn5s") }}
+        </MiuixText>
+        <MiuixText v-if="!snap.bootSplashSupported" type="footnote1" color="var(--m-color-error)">
+          {{ t("splash.unsupportedPassthrough") }}
+        </MiuixText>
+      </div>
     </MiuixCard>
 
     <MiuixSmallTitle class="pabl-small-title" :text="cleanTitle(t('sec4.title'))" />

@@ -335,5 +335,16 @@ window.PablI18n.register("zh-CN", {
   "vbh.msgRestoreOk": "已还原原始镜像，重启系统后生效。",
   "vbh.msgRestoreFailed": "还原原始镜像失败：{error}",
   "vbh.msgRebootingSystem": "正在重启系统...",
-  "vbh.msgRebootSystemFailed": "重启系统失败：{error}"
+  "vbh.msgRebootSystemFailed": "重启系统失败：{error}",
+
+  "splash.title": "开机提示（PABL-FB）",
+  "splash.modeLabel": "开机提示样式",
+  "splash.optExecuting": "PABL-FB 正在运行（横幅）",
+  "splash.optStateWarn": "GREEN / ORANGE STATE（阻塞 5 秒）",
+  "splash.warn5s": "提示：ORANGE STATE 系列提示（含致敬版 GREEN STATE）会阻塞启动流程 5 秒（按一次电源键可立即继续启动）。已上锁或 Spoof GREEN 设备显示 GREEN STATE；已解锁且开启 ORANGE 兼容模式的设备显示 ORANGE STATE。",
+  "splash.unsupportedPassthrough": "AVB2 Passthrough 设备不支持显示状态警告画面，仅支持 PABL-FB 运行横幅。",
+  "splash.applyBtn": "应用开机提示",
+  "splash.msgSaving": "正在写入开机提示设置到 misc...",
+  "splash.msgSaved": "开机提示已更新（{mode}），下次重启生效。",
+  "splash.msgFailed": "更新开机提示失败：{error}"
 });

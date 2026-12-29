@@ -335,5 +335,16 @@ window.PablI18n.register("en", {
   "vbh.msgRestoreOk": "Original image restored. Reboot system to take effect.",
   "vbh.msgRestoreFailed": "Restore failed: {error}",
   "vbh.msgRebootingSystem": "Rebooting system...",
-  "vbh.msgRebootSystemFailed": "System reboot failed: {error}"
+  "vbh.msgRebootSystemFailed": "System reboot failed: {error}",
+
+  "splash.title": "Boot Prompt (PABL-FB)",
+  "splash.modeLabel": "Boot Prompt Style",
+  "splash.optExecuting": "PABL-FB Executing (Banner)",
+  "splash.optStateWarn": "GREEN / ORANGE STATE (5s Blocking)",
+  "splash.warn5s": "Warning: ORANGE STATE series prompts (including the GREEN STATE tribute) will block the boot process for 5 seconds (press Power once to continue immediately). Locked or Spoof GREEN devices show GREEN STATE; unlocked ORANGE compat devices show ORANGE STATE.",
+  "splash.unsupportedPassthrough": "Unavailable on AVB2 Passthrough devices (only PABL-FB Executing banner is supported).",
+  "splash.applyBtn": "Apply Boot Prompt",
+  "splash.msgSaving": "Saving boot prompt setting to misc...",
+  "splash.msgSaved": "Boot prompt updated ({mode}). Takes effect on next boot.",
+  "splash.msgFailed": "Failed to update boot prompt: {error}"
 });

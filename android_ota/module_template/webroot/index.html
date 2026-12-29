@@ -264,6 +264,24 @@
   </div>
 
   <div class="row sub">
+    <b data-i18n="splash.title">Boot Prompt (PABL-FB)</b>
+    <div class="row" style="margin-top:4px;">
+      <label for="cfg_boot_splash" data-i18n="splash.modeLabel">Boot Prompt Style</label>:
+      <select id="cfg_boot_splash">
+        <option value="0" data-i18n="splash.optExecuting">PABL-FB Executing (Banner)</option>
+        <option value="1" data-i18n="splash.optStateWarn">GREEN / ORANGE STATE (5s Blocking)</option>
+      </select>
+      <button id="btn_save_boot_splash" type="button" onclick="saveBootSplashMode()" data-i18n="splash.applyBtn">Apply Boot Prompt</button>
+    </div>
+    <div class="row warn" style="font-size:12px;margin-top:4px;" data-i18n="splash.warn5s">
+      Warning: ORANGE STATE series prompts (including the GREEN STATE tribute) will block the boot process for 5 seconds (press Power once to continue immediately). Locked or Spoof GREEN devices show GREEN STATE; unlocked ORANGE compat devices show ORANGE STATE.
+    </div>
+    <div id="cfg_boot_splash_unsupported" class="row err" style="display:none;font-size:12px;margin-top:4px;" data-i18n="splash.unsupportedPassthrough">
+      Unavailable on AVB2 Passthrough devices (only PABL-FB Executing banner is supported).
+    </div>
+  </div>
+
+  <div class="row sub">
     <b data-i18n="sec4.importTitle">Import Backup / Recovery Images:</b>
     <div id="cfg_import_status" style="font-size:12px;margin:4px 0;">-</div>
     <div class="row">
@@ -457,6 +475,7 @@ var gRemoteData = null;
 var gFlashing = false;
 var gRebooting = false;
 var gPolicyBusy = false;
+var gBootSplashBusy = false;
 var gPluginInstallBusy = false;
 var gUpdateBusy = false;
 var gInitPromise = null;
@@ -1087,7 +1106,65 @@ function renderState() {
   document.getElementById("h_dismiss").textContent = st.valid ? ("#" + st.dismissed_code) : "-";
   document.getElementById("h_mod").textContent = st.valid && st.latest_mod_name ? (st.latest_mod_name + " (#" + st.latest_mod_code + ")") : "-";
   document.getElementById("h_time").textContent = st.valid ? fmtTime(st.checked_unix_time) : "-";
+  renderBootSplashUi();
   emitPablSnapshot();
+}
+
+function renderBootSplashUi() {
+  var sel = document.getElementById("cfg_boot_splash");
+  var btn = document.getElementById("btn_save_boot_splash");
+  var unsup = document.getElementById("cfg_boot_splash_unsupported");
+  var supported = !(gState && gState.boot_splash_supported === false);
+  var mode = (gState && typeof gState.boot_splash_mode === "number")
+    ? (gState.boot_splash_mode === 1 ? 1 : 0)
+    : 0;
+  if (sel) {
+    sel.value = String(supported ? mode : 0);
+    sel.disabled = gBootSplashBusy || !supported;
+  }
+  if (btn) {
+    btn.disabled = gBootSplashBusy || !supported;
+  }
+  if (unsup) {
+    unsup.style.display = supported ? "none" : "block";
+  }
+}
+
+async function saveBootSplashMode(explicitMode) {
+  if (gBootSplashBusy) return;
+  var supported = !(gState && gState.boot_splash_supported === false);
+  var mode;
+  if (explicitMode !== undefined && explicitMode !== null) {
+    mode = Number(explicitMode) === 1 ? 1 : 0;
+  } else {
+    var sel = document.getElementById("cfg_boot_splash");
+    mode = (sel && Number(sel.value) === 1) ? 1 : 0;
+  }
+  if (!supported && mode === 1) {
+    setMsgKey("splash.unsupportedPassthrough", null, "warn");
+    renderBootSplashUi();
+    emitPablSnapshot();
+    return;
+  }
+  gBootSplashBusy = true;
+  renderBootSplashUi();
+  emitPablSnapshot();
+  setMsgKey("splash.msgSaving", null, "");
+  try {
+    await runPabld("boot-splash-set " + shQuote(String(mode)));
+    if (!gState) gState = {};
+    gState.boot_splash_mode = mode;
+    gState.boot_splash_name = mode === 1 ? "state-warn" : "executing";
+    setMsgKey("splash.msgSaved", {
+      mode: mode === 1 ? t("splash.optStateWarn") : t("splash.optExecuting")
+    }, "ok");
+  } catch (e) {
+    setMsgKey("splash.msgFailed", { error: e.message }, "err");
+  } finally {
+    gBootSplashBusy = false;
+    renderBootSplashUi();
+    emitPablSnapshot();
+  }
 }
 
 function renderRemoteUpdates() {
@@ -3448,6 +3525,9 @@ function getPablSnapshot() {
     flashing: gFlashing,
     rebooting: gRebooting,
     policyBusy: gPolicyBusy,
+    bootSplashBusy: gBootSplashBusy,
+    bootSplashMode: (gState && typeof gState.boot_splash_mode === "number") ? (gState.boot_splash_mode === 1 ? 1 : 0) : 0,
+    bootSplashSupported: !(gState && gState.boot_splash_supported === false),
     pluginInstallBusy: gPluginInstallBusy,
     pluginToggleBusy: hasAnyPluginTogglePending(),
     pluginPendingMap: buildPluginPendingMap(),
@@ -3600,6 +3680,7 @@ window.PablApp = {
   flashOnlinePabl: flashOnlinePabl,
   flashLocalUnified: flashLocalUnified,
   savePolicyConfig: savePolicyConfig,
+  setBootSplashMode: saveBootSplashMode,
   capturePinnedNow: capturePinnedNow,
   restoreInitBootNow: restoreInitBootNow,
   importImageUnified: importImageUnified,

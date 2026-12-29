@@ -669,6 +669,10 @@
     "en": "\nUse Volume keys to select, Power key to confirm (Agree unlocks after 10s):\n",
     "zh": "\n请按音量键选择，按电源键确认（同意条款需等待 10 秒倒计时）：\n"
   },
+  "STR_TERMS_REVIEW_HINT": {
+    "en": "\nAgreement status: Accepted. Use Volume keys to switch language or Back, then press Power.\n",
+    "zh": "\n协议状态：已同意。请按音量键切换阅读语言或选择返回，按电源键确认。\n"
+  },
   "STR_TERMS_SAVE_FAILED": {
     "en": "\n! Failed to save acceptance to misc. Press Power on Agree to retry.\n",
     "zh": "\n! 同意状态写入 misc 失败，请按电源键重试同意条款。\n"
@@ -813,10 +817,6 @@
     "en": "OFF",
     "zh": "已关闭"
   },
-  "STR_GUI_BADGE_STUB": {
-    "en": "STUB",
-    "zh": "功能桩"
-  },
   "STR_GUI_BADGE_BACK": {
     "en": "< BACK",
     "zh": "< 返回"
@@ -834,12 +834,20 @@
     "zh": "简体中文"
   },
   "STR_GUI_BADGE_COLOR_AUTO_DARK": {
-    "en": "Auto: Dark [STUB]",
-    "zh": "自动: 深色 [桩]"
+    "en": "Auto (Dark)",
+    "zh": "自动 (深色)"
   },
   "STR_GUI_BADGE_COLOR_AUTO_LIGHT": {
-    "en": "Auto: Light [STUB]",
-    "zh": "自动: 浅色 [桩]"
+    "en": "Auto (Light)",
+    "zh": "自动 (浅色)"
+  },
+  "STR_GUI_BADGE_COLOR_DARK": {
+    "en": "Dark",
+    "zh": "深色"
+  },
+  "STR_GUI_BADGE_COLOR_LIGHT": {
+    "en": "Light",
+    "zh": "浅色"
   },
   "STR_GUI_DESC_START_FMT": {
     "en": "Boot to target system (Current: %a)",
@@ -1025,17 +1033,21 @@
     "en": "Toggle NO_AVB real ORANGE KeyMint mode (Current: %a; requires confirmation)",
     "zh": "切换 NO_AVB 真实 ORANGE KeyMint 模式（当前: %a；需二次确认）"
   },
-  "STR_GUI_DESC_SET_AGREEMENT_STUB": {
-    "en": "Review PABL-FB non-commercial user agreement (Placeholder tile - handler not bound yet)",
-    "zh": "查阅 PABL-FB 非商业个人使用许可协议（占位磁贴，暂未绑定处理函数）"
+  "STR_GUI_DESC_SET_AGREEMENT": {
+    "en": "Review PABL-FB non-commercial personal use license agreement (supports EN/ZH toggle)",
+    "zh": "查阅 PABL-FB 非商业个人使用许可协议（支持中英文切换阅读）"
   },
-  "STR_GUI_DESC_SET_COLOR_STUB": {
-    "en": "RTC auto dual-theme: 07:00-17:59 Light, otherwise/no-RTC Dark (Manual toggle stub)",
-    "zh": "RTC 自动双色：07:00-17:59 浅色，其余时段或无锚点深色（手动切换桩暂未绑定）"
+  "STR_GUI_DESC_SET_COLOR_FMT": {
+    "en": "Cycle console color theme: Auto (RTC) -> Dark -> Light (Current: %a)",
+    "zh": "切换控制台色彩主题：自动 (RTC) -> 深色 -> 浅色（当前: %a）"
   },
   "STR_GUI_BTN_BACK_MAIN": {
     "en": "< Back to Main Menu",
     "zh": "< 返回主菜单"
+  },
+  "STR_GUI_BTN_BACK_SETTINGS": {
+    "en": "< Back to PABL Settings",
+    "zh": "< 返回 PABL 设置"
   },
   "STR_GUI_DEVINFO_SEC_ID": {
     "en": "1. Hardware & Security",

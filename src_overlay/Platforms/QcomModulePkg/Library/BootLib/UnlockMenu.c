@@ -112,6 +112,7 @@ STATIC BOOLEAN          mPendingVbModeTargetEnable = FALSE;
 STATIC UINT64  mLicenseTermsStartMs = 0ULL;
 STATIC UINT32  mLicenseTermsLastRemSec = 0xFFFFFFFFU;
 STATIC BOOLEAN mLicenseTermsFromFastboot = FALSE;
+STATIC BOOLEAN mLicenseTermsReviewMode = FALSE;
 STATIC BOOLEAN mLicenseTermsPersistFailed = FALSE;
 STATIC UINT8   mLicenseTermsLang = PABL_UI_LANG_ZH;
 
@@ -352,127 +353,157 @@ RenderModalCanvas (
     return Status;
   }
 
-  PablCanvasFillPageBackground (&Ctx);
-
-  Breadcrumb = IsTerms
-                   ? PablStrForLang (mLicenseTermsLang, STR_GUI_BC_TERMS)
-                   : PablStr (STR_GUI_BC_CONFIRM);
-  TopY = PablCanvasDrawBreedHeaderForLang (
-      &Ctx,
-      IsTerms ? mLicenseTermsLang : PablI18nGetLanguage (),
-      Breadcrumb,
-      NULL,
-      TRUE);
-
-  ContentX = Ctx.MarginX;
-  ContentW = (INT32)Ctx.ScreenW - (Ctx.MarginX * 2);
-  BottomLimitY = (INT32)Ctx.ViewportH - Ctx.MarginY -
-                 (Ctx.SplitSerialActive ? Ctx.BorderStrong : 0);
-
-  /* Two stacked rectangular main buttons at the bottom (never Metro tiles) */
   {
-    INT32 AvailH = BottomLimitY - TopY;
-    BtnGap = (AvailH / 90 > 12) ? (AvailH / 90) : 12;
-    if (BtnGap > 24) {
-      BtnGap = 24;
-    }
-    BtnH = (INT32)(PablCanvasLineHeight (Ctx.FontTileTitlePx) * 2U) + 24;
-    if (BtnH < ((AvailH * 7) / 100)) {
-      BtnH = (AvailH * 7) / 100;
-    }
-    BtnStackH = (BtnH * 2) + BtnGap;
-    if (BtnStackH > ((AvailH * 2) / 5)) {
-      BtnH = (((AvailH * 2) / 5) - BtnGap) / 2;
-      if (BtnH < 32) {
-        BtnH = 32;
+    BOOLEAN                       IsTermsReview = IsTerms && mLicenseTermsReviewMode;
+    BOOLEAN                       IsDangerChrome = !IsTermsReview;
+    UINT32                        LangOptIdx = IsTermsReview ? 1U : LICENSE_LANG_OPT_IDX;
+    EFI_GRAPHICS_OUTPUT_BLT_PIXEL CardBorderCol =
+        IsDangerChrome ? Ctx.Theme.AlertDangerBorder : Ctx.Theme.BorderStrong;
+    EFI_GRAPHICS_OUTPUT_BLT_PIXEL CardHdrBgCol =
+        IsDangerChrome ? Ctx.Theme.AlertDangerHdrBg : Ctx.Theme.CardHdrBg;
+    EFI_GRAPHICS_OUTPUT_BLT_PIXEL CardHdrBorderCol =
+        IsDangerChrome ? Ctx.Theme.AlertDangerBorder : Ctx.Theme.CardHdrBorder;
+    EFI_GRAPHICS_OUTPUT_BLT_PIXEL CardTitleCol =
+        IsDangerChrome ? Ctx.Theme.AlertDangerText : Ctx.Theme.TextPrimary;
+
+    PablCanvasFillPageBackground (&Ctx);
+
+    Breadcrumb = IsTerms
+                     ? PablStrForLang (mLicenseTermsLang, STR_GUI_BC_TERMS)
+                     : PablStr (STR_GUI_BC_CONFIRM);
+    TopY = PablCanvasDrawBreedHeaderForLang (
+        &Ctx,
+        IsTerms ? mLicenseTermsLang : PablI18nGetLanguage (),
+        Breadcrumb,
+        NULL,
+        IsDangerChrome);
+
+    ContentX = Ctx.MarginX;
+    ContentW = (INT32)Ctx.ScreenW - (Ctx.MarginX * 2);
+    BottomLimitY = (INT32)Ctx.ViewportH - Ctx.MarginY -
+                   (Ctx.SplitSerialActive ? Ctx.BorderStrong : 0);
+
+    /* Bottom rectangular main button(s): 1 in Terms Review mode, 2 stacked otherwise */
+    {
+      INT32 AvailH = BottomLimitY - TopY;
+      BtnGap = (AvailH / 90 > 12) ? (AvailH / 90) : 12;
+      if (BtnGap > 24) {
+        BtnGap = 24;
       }
-      BtnStackH = (BtnH * 2) + BtnGap;
+      BtnH = (INT32)(PablCanvasLineHeight (Ctx.FontTileTitlePx) * 2U) + 24;
+      if (BtnH < ((AvailH * 7) / 100)) {
+        BtnH = (AvailH * 7) / 100;
+      }
+      if (IsTermsReview) {
+        if (BtnH > (AvailH / 5)) {
+          BtnH = AvailH / 5;
+        }
+        if (BtnH < 36) {
+          BtnH = 36;
+        }
+        BtnStackH = BtnH;
+      } else {
+        BtnStackH = (BtnH * 2) + BtnGap;
+        if (BtnStackH > ((AvailH * 2) / 5)) {
+          BtnH = (((AvailH * 2) / 5) - BtnGap) / 2;
+          if (BtnH < 32) {
+            BtnH = 32;
+          }
+          BtnStackH = (BtnH * 2) + BtnGap;
+        }
+      }
     }
-  }
-  BtnTopY = BottomLimitY - BtnStackH;
+    BtnTopY = BottomLimitY - BtnStackH;
 
-  CardH = (BtnTopY - 14) - TopY;
-  if (CardH < 90) {
-    CardH = 90;
-  }
+    CardH = (BtnTopY - 14) - TopY;
+    if (CardH < 90) {
+      CardH = 90;
+    }
 
-  Pad = (ContentW / 48 > 12) ? (ContentW / 48) : 12;
-  PablCanvasDrawBox (&Ctx, ContentX, TopY, ContentW, CardH,
-                     Ctx.Theme.CardBg, Ctx.Theme.AlertDangerBorder,
-                     Ctx.BorderStrong);
+    Pad = (ContentW / 48 > 12) ? (ContentW / 48) : 12;
+    PablCanvasDrawBox (&Ctx, ContentX, TopY, ContentW, CardH,
+                       Ctx.Theme.CardBg, CardBorderCol,
+                       Ctx.BorderStrong);
 
-  /* Card header bar (.license-hdr style, with top-right Language button on Terms) */
-  HdrH = (INT32)PablCanvasLineHeight (Ctx.FontBodyPx) + 14;
-  PablCanvasDrawBox (&Ctx, ContentX + Pad, TopY + Pad, ContentW - (Pad * 2),
-                     HdrH, Ctx.Theme.AlertDangerHdrBg,
-                     Ctx.Theme.AlertDangerBorder, Ctx.BorderThin);
+    /* Card header bar (.license-hdr style, with top-right Language button on Terms) */
+    HdrH = (INT32)PablCanvasLineHeight (Ctx.FontBodyPx) + 14;
+    PablCanvasDrawBox (&Ctx, ContentX + Pad, TopY + Pad, ContentW - (Pad * 2),
+                       HdrH, CardHdrBgCol,
+                       CardHdrBorderCol, Ctx.BorderThin);
 
-  if (IsTerms) {
-    INT32 LangBtnW = (INT32)PablCanvasMeasureText (
-                         mModalState.Options[LICENSE_LANG_OPT_IDX].Msg,
-                         Ctx.FontBodyPx, TRUE) +
-                     (Ctx.BorderStrong * 4) + 28;
-    INT32 LangBtnH = HdrH - 6;
-    INT32 LangBtnX = ContentX + ContentW - Pad - LangBtnW - 4;
-    INT32 LangBtnY = TopY + Pad + 3;
-    INT32 TitleMaxW = LangBtnX - (ContentX + Pad + 12);
+    if (IsTerms) {
+      INT32 LangBtnW = (INT32)PablCanvasMeasureText (
+                           mModalState.Options[LangOptIdx].Msg,
+                           Ctx.FontBodyPx, TRUE) +
+                       (Ctx.BorderStrong * 4) + 28;
+      INT32 LangBtnH = HdrH - 6;
+      INT32 LangBtnX = ContentX + ContentW - Pad - LangBtnW - 4;
+      INT32 LangBtnY = TopY + Pad + 3;
+      INT32 TitleMaxW = LangBtnX - (ContentX + Pad + 12);
 
-    if (TitleMaxW > 40) {
+      if (TitleMaxW > 40) {
+        PablCanvasDrawTextEllipsis (
+            &Ctx, ContentX + Pad + 10,
+            TopY + Pad + ((HdrH - (INT32)PablCanvasLineHeight (Ctx.FontBodyPx)) / 2),
+            TitleMaxW, mModalState.Title, Ctx.FontBodyPx, TRUE,
+            CardTitleCol);
+      }
+      PablCanvasDrawBreedButton (
+          &Ctx, LangBtnX, LangBtnY, LangBtnW, LangBtnH,
+          mModalState.Options[LangOptIdx].Msg,
+          (SelectedIdx == LangOptIdx),
+          FALSE, FALSE);
+    } else {
       PablCanvasDrawTextEllipsis (
           &Ctx, ContentX + Pad + 10,
           TopY + Pad + ((HdrH - (INT32)PablCanvasLineHeight (Ctx.FontBodyPx)) / 2),
-          TitleMaxW, mModalState.Title, Ctx.FontBodyPx, TRUE,
-          Ctx.Theme.AlertDangerText);
+          ContentW - (Pad * 2) - 20, mModalState.Title, Ctx.FontBodyPx, TRUE,
+          CardTitleCol);
     }
-    PablCanvasDrawBreedButton (
-        &Ctx, LangBtnX, LangBtnY, LangBtnW, LangBtnH,
-        mModalState.Options[LICENSE_LANG_OPT_IDX].Msg,
-        (SelectedIdx == LICENSE_LANG_OPT_IDX),
-        FALSE, FALSE);
-  } else {
-    PablCanvasDrawTextEllipsis (
-        &Ctx, ContentX + Pad + 10,
-        TopY + Pad + ((HdrH - (INT32)PablCanvasLineHeight (Ctx.FontBodyPx)) / 2),
-        ContentW - (Pad * 2) - 20, mModalState.Title, Ctx.FontBodyPx, TRUE,
-        Ctx.Theme.AlertDangerText);
-  }
 
-  BodyTopY = TopY + Pad + HdrH + 10;
-  BodyAvailH = (TopY + CardH - Pad) - BodyTopY;
-  if (BodyAvailH > 20) {
-    BodyFontPx = Ctx.FontBodyPx;
-    while (BodyFontPx > 12U) {
-      INT32 NeededH = MeasureOrDrawModalBody (
-          &Ctx, ContentX + Pad, BodyTopY, ContentW - (Pad * 2),
-          BodyAvailH + 400, BodyFontPx, TRUE);
-      if (NeededH <= BodyAvailH) {
-        break;
+    BodyTopY = TopY + Pad + HdrH + 10;
+    BodyAvailH = (TopY + CardH - Pad) - BodyTopY;
+    if (BodyAvailH > 20) {
+      BodyFontPx = Ctx.FontBodyPx;
+      while (BodyFontPx > 12U) {
+        INT32 NeededH = MeasureOrDrawModalBody (
+            &Ctx, ContentX + Pad, BodyTopY, ContentW - (Pad * 2),
+            BodyAvailH + 400, BodyFontPx, TRUE);
+        if (NeededH <= BodyAvailH) {
+          break;
+        }
+        BodyFontPx -= 2U;
       }
-      BodyFontPx -= 2U;
+      MeasureOrDrawModalBody (&Ctx, ContentX + Pad, BodyTopY,
+                              ContentW - (Pad * 2), BodyAvailH,
+                              BodyFontPx, FALSE);
     }
-    MeasureOrDrawModalBody (&Ctx, ContentX + Pad, BodyTopY,
-                            ContentW - (Pad * 2), BodyAvailH,
-                            BodyFontPx, FALSE);
-  }
 
-  /* Bottom two vertically stacked rectangular buttons */
-  {
-    BOOLEAN AcceptWaiting = IsTerms && (ComputeLicenseTermsRemainingSec () > 0U);
-    BOOLEAN SecondIsDanger = !IsTerms;
+    if (IsTermsReview) {
+      PablCanvasDrawBreedButton (
+          &Ctx, ContentX, BtnTopY, ContentW, BtnH,
+          mModalState.Options[0].Msg,
+          (SelectedIdx == 0U),
+          FALSE,
+          FALSE);
+    } else {
+      BOOLEAN AcceptWaiting = IsTerms && (ComputeLicenseTermsRemainingSec () > 0U);
+      BOOLEAN SecondIsDanger = !IsTerms;
 
-    PablCanvasDrawBreedButton (
-        &Ctx, ContentX, BtnTopY, ContentW, BtnH,
-        mModalState.Options[0].Msg,
-        (SelectedIdx == 0U),
-        FALSE,
-        FALSE);
+      PablCanvasDrawBreedButton (
+          &Ctx, ContentX, BtnTopY, ContentW, BtnH,
+          mModalState.Options[0].Msg,
+          (SelectedIdx == 0U),
+          FALSE,
+          FALSE);
 
-    PablCanvasDrawBreedButton (
-        &Ctx, ContentX, BtnTopY + BtnH + BtnGap, ContentW, BtnH,
-        mModalState.Options[1].Msg,
-        (SelectedIdx == 1U),
-        SecondIsDanger,
-        AcceptWaiting);
+      PablCanvasDrawBreedButton (
+          &Ctx, ContentX, BtnTopY + BtnH + BtnGap, ContentW, BtnH,
+          mModalState.Options[1].Msg,
+          (SelectedIdx == 1U),
+          SecondIsDanger,
+          AcceptWaiting);
+    }
   }
 
   return PablCanvasEndFrame (&Ctx);
@@ -811,7 +842,7 @@ RenderLicenseTermsScreen (
   IN     UINT32            InitialOptionIndex
   )
 {
-  UINT32 RemSec = ComputeLicenseTermsRemainingSec ();
+  UINT32 RemSec = mLicenseTermsReviewMode ? 0U : ComputeLicenseTermsRemainingSec ();
   CHAR8  Buf[MAX_MSG_SIZE];
 
   ZeroMem (&mModalState, sizeof (mModalState));
@@ -828,6 +859,24 @@ RenderLicenseTermsScreen (
       Buf, sizeof (Buf),
       PablStrForLang (mLicenseTermsLang, STR_TERMS_P2));
   AddModalParagraph (Buf, FALSE, FALSE);
+
+  if (mLicenseTermsReviewMode) {
+    TrimLeadingTrailingNewlines (
+        Buf, sizeof (Buf),
+        PablStrForLang (mLicenseTermsLang, STR_TERMS_REVIEW_HINT));
+    AddModalParagraph (Buf, FALSE, FALSE);
+
+    SetModalOption (0U,
+                    PablStrForLang (mLicenseTermsLang, STR_GUI_BTN_BACK_SETTINGS),
+                    LICENSE_TERMS_CLOSE);
+    SetModalOption (1U,
+                    PablStrForLang (mLicenseTermsLang, STR_GUI_TERMS_LANG_BTN),
+                    LICENSE_TERMS_TOGGLE_LANG);
+
+    mLicenseTermsLastRemSec = 0U;
+    return BindAndRenderModal (OptionMenuInfo, DISPLAY_MENU_LICENSE_TERMS,
+                               2U, InitialOptionIndex);
+  }
 
   if (mLicenseTermsPersistFailed) {
     TrimLeadingTrailingNewlines (
@@ -864,6 +913,7 @@ DisplayLicenseTermsMenu (IN BOOLEAN FromFastbootMenu)
     return EFI_NOT_STARTED;
   }
 
+  mLicenseTermsReviewMode = FALSE;
   mLicenseTermsFromFastboot = FromFastbootMenu;
   SetLicenseTermsLanguage (FromFastbootMenu ? PablI18nGetLanguage ()
                                             : PABL_UI_LANG_ZH);
@@ -883,6 +933,43 @@ DisplayLicenseTermsMenu (IN BOOLEAN FromFastbootMenu)
   if (Status != EFI_SUCCESS) {
     SetScreenLogTemporarySuppress (FALSE);
     DEBUG ((EFI_D_ERROR, "Unable to show license terms menu on screen: %r\n",
+            Status));
+    return Status;
+  }
+
+  MenuKeysDetectionInit (OptionMenuInfo);
+  return Status;
+}
+
+EFI_STATUS
+DisplayLicenseTermsReviewMenu (VOID)
+{
+  EFI_STATUS        Status;
+  OPTION_MENU_INFO *OptionMenuInfo;
+
+  if (!IsEnableDisplayMenuFlagSupported ()) {
+    return EFI_NOT_STARTED;
+  }
+
+  mLicenseTermsReviewMode = TRUE;
+  mLicenseTermsFromFastboot = TRUE;
+  SetLicenseTermsLanguage (PablI18nGetLanguage ());
+  mLicenseTermsStartMs = 0ULL;
+  mLicenseTermsLastRemSec = 0U;
+  mLicenseTermsPersistFailed = FALSE;
+
+  OptionMenuInfo = &gMenuInfo;
+  SuspendFastbootMenuDisplay ();
+  SetScreenLogTemporarySuppress (TRUE);
+  DrawMenuInit ();
+
+  OptionMenuInfo->LastMenuType = OptionMenuInfo->Info.MenuType;
+  Status = RenderLicenseTermsScreen (OptionMenuInfo, 0U);
+  if (Status != EFI_SUCCESS) {
+    mLicenseTermsReviewMode = FALSE;
+    SetScreenLogTemporarySuppress (FALSE);
+    DEBUG ((EFI_D_ERROR,
+            "Unable to show license terms review screen: %r\n",
             Status));
     return Status;
   }
@@ -928,6 +1015,7 @@ UpdateLicenseTermsCountdown (IN OPTION_MENU_INFO *OptionMenuInfo)
   UINT32 RemSec;
 
   if ((OptionMenuInfo == NULL) ||
+      mLicenseTermsReviewMode ||
       (OptionMenuInfo->Info.MenuType != DISPLAY_MENU_LICENSE_TERMS) ||
       (OptionMenuInfo->Info.MsgInfo != mModalState.Options)) {
     return;

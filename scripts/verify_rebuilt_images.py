@@ -452,6 +452,9 @@ def verify_universal_core(
     assert b"oem set-ui-mode" in ll_pe and b"ui-mode" in ll_pe, (
         f"{img_path.name}: LinuxLoader missing oem set-ui-mode / ui-mode getvar"
     )
+    assert b"oem set-color-mode" in ll_pe and b"color-mode" in ll_pe, (
+        f"{img_path.name}: LinuxLoader missing oem set-color-mode / color-mode getvar"
+    )
     assert b"MINIMAL" in ll_pe and b"LIVE LOG (MU_RING_LOG)" in ll_pe, (
         f"{img_path.name}: LinuxLoader missing Minimal UI strings"
     )
@@ -809,8 +812,10 @@ def verify_universal_core(
         b"Boot to target system (Current: %a)\x00",
         b"User Agreement\x00",
         b"Color Mode\x00",
-        b"Auto: Light [STUB]\x00",
-        b"Auto: Dark [STUB]\x00",
+        b"Auto (Light)\x00",
+        b"Auto (Dark)\x00",
+        b"< Back to PABL Settings\x00",
+        "< 返回 PABL 设置".encode("utf-8") + b"\x00",
     ]
     discovered_fb_cmds = gen_fastboot_oem_help.discover_registered_commands(
         gen_fastboot_oem_help.DEFAULT_FASTBOOT_CMDS_PATH,
@@ -976,6 +981,8 @@ def verify_universal_core(
         b"Reboot to ABL\x00",
         b"Reboot to EDL\x00",
         b"Boot to Alternate Slot\x00",
+        b"Auto: Light [STUB]\x00",
+        b"Auto: Dark [STUB]\x00",
     ]:
         assert legacy_s not in ll_pe, (
             f"{img_path.name}: LinuxLoader still contains legacy/hardcoded string {legacy_s!r}"

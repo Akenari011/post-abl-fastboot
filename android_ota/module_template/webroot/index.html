@@ -968,10 +968,40 @@ function ksuExec(cmd) {
   });
 }
 
-/* Prefer ksu.spawn() over ksu.exec() so commands run asynchronously on a native
- * worker thread instead of blocking the WebView UI / JS thread. */
+var gSpawnShCSafe = null;
+var gSpawnShCProbePromise = null;
+
+/* Some KernelSU manager builds flatten ksu.spawn("sh", ["-c", cmd]) without
+ * quoting args, causing mksh to see `sh -c [ -x ...` -> `x: [: missing ]`.
+ * Probe once per session whether `sh -c` preserves a single argv element. */
+function ensureSpawnShCSafe() {
+  if (gSpawnShCSafe !== null) {
+    return Promise.resolve(gSpawnShCSafe);
+  }
+  if (gSpawnShCProbePromise) {
+    return gSpawnShCProbePromise;
+  }
+  if (typeof ksu === "undefined" || typeof ksu.spawn !== "function") {
+    gSpawnShCSafe = false;
+    return Promise.resolve(false);
+  }
+  gSpawnShCProbePromise = ksuSpawn("sh", ["-c", "echo __pabl_shc_ok__"]).then(function(res) {
+    gSpawnShCSafe = !!(res && res.errno === 0 && String(res.stdout || "").trim() === "__pabl_shc_ok__");
+    return gSpawnShCSafe;
+  }).catch(function() {
+    gSpawnShCSafe = false;
+    return false;
+  }).then(function(ok) {
+    gSpawnShCProbePromise = null;
+    return ok;
+  });
+  return gSpawnShCProbePromise;
+}
+
+/* Prefer ksu.spawn() over ksu.exec() when argv quoting is preserved so commands
+ * run asynchronously on a native worker thread instead of blocking the WebView UI. */
 async function ksuRunAsync(cmd) {
-  if (typeof ksu !== "undefined" && typeof ksu.spawn === "function") {
+  if (await ensureSpawnShCSafe()) {
     try {
       return await ksuSpawn("sh", ["-c", cmd]);
     } catch (_) {
@@ -1064,7 +1094,7 @@ async function runPabldStream(args, onStdout) {
   var cmd = "[ -x " + shQuote(PABLD_BIN) + " ] && BIN=" + shQuote(PABLD_BIN) + " || BIN=/dev/pabl_ota/pabld; exec \"$BIN\" " + args;
   var res = null;
   var streamed = false;
-  if (typeof ksu !== "undefined" && typeof ksu.spawn === "function") {
+  if (await ensureSpawnShCSafe()) {
     try {
       res = await ksuSpawn("sh", ["-c", cmd], {
         onStdout: function(line) {
@@ -1077,6 +1107,7 @@ async function runPabldStream(args, onStdout) {
     }
   }
   if (!res) {
+    await yieldToUiFrame();
     res = await ksuExec(cmd);
     if (res.stdout && res.stdout.trim() && typeof onStdout === "function") {
       onStdout(res.stdout.trim());
@@ -3099,7 +3130,7 @@ async function stageBlobToPabld(blobOrU8, target, maxBytes, expectedSha256, logF
   }
 
   var binExpr = "[ -x " + shQuote(PABLD_BIN) + " ] && BIN=" + shQuote(PABLD_BIN) + " || BIN=/dev/pabl_ota/pabld";
-  var hasSpawn = (typeof ksu !== "undefined" && typeof ksu.spawn === "function");
+  var hasSpawn = await ensureSpawnShCSafe();
   var useStdin = true;
   /* Keep sh -c argv safely below Linux 128 KiB MAX_ARG_STRLEN when running async via ksu.spawn() */
   var chunkSz = hasSpawn ? 65536 : 196608;

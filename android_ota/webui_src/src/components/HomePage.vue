@@ -93,10 +93,10 @@ const deviceRows = computed(() => {
           })
         : "-"
     },
-    { key: "vbh", label: t("sec1.vbhStatus"), val: vbhDiag.text, cls: vbhDiag.cls },
-    { key: "pinned", label: t("sec1.pinnedPabl"), val: st ? st.pinned_pabl_sha256 || t("val.notSet") : "-" },
+    { key: "vbh", label: t("sec1.vbhStatus"), val: vbhDiag.text, cls: vbhDiag.cls, stacked: true },
+    { key: "pinned", label: t("sec1.pinnedPabl"), val: st ? st.pinned_pabl_sha256 || t("val.notSet") : "-", stacked: true },
     { key: "primary", label: t("sec1.primaryBootOs"), val: primaryText },
-    { key: "h_state", label: t("sec1.miscState"), val: hintState },
+    { key: "h_state", label: t("sec1.miscState"), val: hintState, stacked: true },
     { key: "h_pabl", label: t("sec1.hintLatestPabl"), val: st && st.valid ? `${st.latest_pabl_name} (#${st.latest_pabl_code})` : "-" },
     { key: "h_dismiss", label: t("sec1.hintDismissedCode"), val: st && st.valid ? `#${st.dismissed_code}` : "-" },
     {
@@ -124,6 +124,13 @@ function toneClass(cls) {
   if (cls === "warn") return "pabl-tone-warn";
   if (cls === "err") return "pabl-tone-err";
   return "";
+}
+
+function toneSummaryColor(cls) {
+  if (cls === "ok") return "#1faa59";
+  if (cls === "warn") return "#d47600";
+  if (cls === "err") return "var(--m-color-error)";
+  return undefined;
 }
 </script>
 
@@ -159,7 +166,13 @@ function toneClass(cls) {
     <MiuixSmallTitle class="pabl-small-title" :text="cleanTitle(t('sec1.title'))" />
     <MiuixCard class="pabl-card-gap">
       <template v-for="(row, idx) in visibleRows" :key="row.key">
-        <MiuixBasicComponent :title="row.label">
+        <MiuixBasicComponent
+          v-if="row.stacked"
+          :title="row.label"
+          :summary="row.val"
+          :summary-color="toneSummaryColor(row.cls)"
+        />
+        <MiuixBasicComponent v-else class="pabl-kv-row" :title="row.label">
           <template #end>
             <span :class="['pabl-kv-val', toneClass(row.cls)]">{{ row.val }}</span>
           </template>

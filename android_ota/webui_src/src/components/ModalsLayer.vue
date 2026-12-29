@@ -213,15 +213,6 @@ function onFbEntryClick(ent) {
     :allow-dismiss="true"
     :close-on-click-modal="true"
   >
-    <template #start-action>
-      <MiuixButton
-        v-if="snap.pluginModal.hasSchema && snap.pluginModal.hasWebUi"
-        class="pabl-btn-compact"
-        @click="bridge.switchPluginModalMode()"
-      >
-        {{ snap.pluginModal.mode === "form" ? t("plugins.openWebUiBtn") : t("plugins.backToFormBtn") }}
-      </MiuixButton>
-    </template>
     <template #end-action>
       <MiuixButton class="pabl-btn-compact" @click="bridge.closePluginModal()">
         {{ t("plugins.modalCloseBtn") }}
@@ -229,6 +220,14 @@ function onFbEntryClick(ent) {
     </template>
 
     <div class="pabl-sheet-body">
+      <MiuixButton
+        v-if="snap.pluginModal.hasSchema && snap.pluginModal.hasWebUi"
+        class="pabl-btn-compact pabl-btn-full"
+        @click="bridge.switchPluginModalMode()"
+      >
+        {{ snap.pluginModal.mode === "form" ? t("plugins.openWebUiBtn") : t("plugins.backToFormBtn") }}
+      </MiuixButton>
+
       <template v-if="snap.pluginModal.mode === 'form'">
         <MiuixText
           v-if="snap.pluginModal.schema && snap.pluginModal.schema.description"
@@ -244,53 +243,52 @@ function onFbEntryClick(ent) {
           </MiuixText>
         </div>
 
-        <div
-          v-for="f in pluginFields"
-          :key="f.key"
-          style="display:flex;flex-direction:column;gap:6px;padding:6px 0;"
-        >
-          <MiuixSwitchPreference
-            v-if="f.type === 'bool'"
-            :title="f.label || f.key"
-            :summary="f.description || ''"
-            :model-value="!!pluginFormState[f.key]"
-            @update:model-value="(v) => (pluginFormState[f.key] = !!v)"
-          />
-          <MiuixDropdownPreference
-            v-else-if="f.type === 'select' && Array.isArray(f.options)"
-            :title="f.label || f.key"
-            :summary="f.description || ''"
-            :model-value="fieldSelectIndex(f)"
-            :items="fieldSelectLabels(f)"
-            @update:model-value="(idx) => onFieldSelectPick(f, idx)"
-          />
-          <template v-else-if="f.type === 'file_path'">
-            <MiuixText type="body2" weight="semibold">{{ f.label || f.key }}</MiuixText>
-            <MiuixText v-if="f.description" type="footnote1" color="var(--m-color-on-surface-variant-summary)">
-              {{ f.description }}
-            </MiuixText>
-            <div style="display:flex;gap:8px;align-items:center;">
+        <div v-else class="pabl-plugin-field-card">
+          <template v-for="(f, idx) in pluginFields" :key="f.key">
+            <MiuixSwitchPreference
+              v-if="f.type === 'bool'"
+              :title="f.label || f.key"
+              :summary="f.description || ''"
+              :model-value="!!pluginFormState[f.key]"
+              @update:model-value="(v) => (pluginFormState[f.key] = !!v)"
+            />
+            <div v-else-if="f.type === 'select' && Array.isArray(f.options)" class="pabl-dropdown-stacked">
+              <MiuixDropdownPreference
+                :title="f.label || f.key"
+                :summary="f.description || ''"
+                :model-value="fieldSelectIndex(f)"
+                :items="fieldSelectLabels(f)"
+                @update:model-value="(idx) => onFieldSelectPick(f, idx)"
+              />
+            </div>
+            <div v-else-if="f.type === 'file_path'" class="pabl-plugin-field-input">
+              <MiuixText type="headline2" weight="medium">{{ f.label || f.key }}</MiuixText>
+              <MiuixText v-if="f.description" type="footnote1" color="var(--m-color-on-surface-variant-summary)">
+                {{ f.description }}
+              </MiuixText>
+              <div style="display:flex;gap:8px;align-items:stretch;">
+                <MiuixInput
+                  style="flex:1 1 auto;min-width:0;"
+                  :model-value="String(pluginFormState[f.key] ?? '')"
+                  @update:model-value="(v) => (pluginFormState[f.key] = v)"
+                />
+                <MiuixButton class="pabl-btn-compact" @click="pickPluginFieldFile(f.key)">
+                  {{ t("ui.browseDeviceBtn") }}
+                </MiuixButton>
+              </div>
+            </div>
+            <div v-else class="pabl-plugin-field-input">
+              <MiuixText type="headline2" weight="medium">{{ f.label || f.key }}</MiuixText>
+              <MiuixText v-if="f.description" type="footnote1" color="var(--m-color-on-surface-variant-summary)">
+                {{ f.description }}
+              </MiuixText>
               <MiuixInput
-                style="flex:1 1 auto;"
                 :model-value="String(pluginFormState[f.key] ?? '')"
                 @update:model-value="(v) => (pluginFormState[f.key] = v)"
               />
-              <MiuixButton class="pabl-btn-compact" @click="pickPluginFieldFile(f.key)">
-                {{ t("ui.browseDeviceBtn") }}
-              </MiuixButton>
             </div>
+            <MiuixDivider v-if="idx < pluginFields.length - 1" />
           </template>
-          <template v-else>
-            <MiuixText type="body2" weight="semibold">{{ f.label || f.key }}</MiuixText>
-            <MiuixText v-if="f.description" type="footnote1" color="var(--m-color-on-surface-variant-summary)">
-              {{ f.description }}
-            </MiuixText>
-            <MiuixInput
-              :model-value="String(pluginFormState[f.key] ?? '')"
-              @update:model-value="(v) => (pluginFormState[f.key] = v)"
-            />
-          </template>
-          <MiuixDivider />
         </div>
 
         <MiuixButton type="primary" class="pabl-btn-full" @click="savePluginForm">

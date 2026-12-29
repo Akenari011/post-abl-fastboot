@@ -226,6 +226,13 @@ function toneClass(cls) {
   if (cls === "err") return "pabl-tone-err";
   return "";
 }
+
+function toneSummaryColor(cls) {
+  if (cls === "ok") return "#1faa59";
+  if (cls === "warn") return "#d47600";
+  if (cls === "err") return "var(--m-color-error)";
+  return undefined;
+}
 </script>
 
 <template>
@@ -459,15 +466,15 @@ function toneClass(cls) {
             {{ t("vbh.desc") }}
           </MiuixText>
           <MiuixDivider style="margin:10px 0 2px;" />
-          <MiuixBasicComponent :title="t('vbh.rowStatus')">
-            <template #end>
-              <span :class="['pabl-kv-val', toneClass(vbhView.diag.cls)]">{{ vbhView.diag.text }}</span>
-            </template>
-          </MiuixBasicComponent>
+          <MiuixBasicComponent
+            :title="t('vbh.rowStatus')"
+            :summary="vbhView.diag.text"
+            :summary-color="toneSummaryColor(vbhView.diag.cls)"
+          />
           <MiuixDivider />
           <MiuixBasicComponent :title="t('vbh.rowRotKey')" :summary="vbhView.rotKey" />
           <MiuixDivider />
-          <MiuixBasicComponent :title="t('vbh.rowOsSpl')">
+          <MiuixBasicComponent class="pabl-kv-row" :title="t('vbh.rowOsSpl')">
             <template #end>
               <span class="pabl-kv-val">{{ vbhView.osSpl }}</span>
             </template>

@@ -111,27 +111,19 @@ function toneClass(cls) {
 
       <template v-if="remoteInfo">
         <MiuixDivider />
-        <MiuixBasicComponent :title="t('sec2.matchedDevice')">
+        <MiuixBasicComponent class="pabl-kv-row" :title="t('sec2.matchedDevice')">
           <template #end>
             <span class="pabl-kv-val">{{ remoteInfo.matchedDevice }}</span>
           </template>
         </MiuixBasicComponent>
         <MiuixDivider />
-        <MiuixBasicComponent :title="t('sec2.remoteModule')">
-          <template #end>
-            <span class="pabl-kv-val">{{ remoteInfo.remoteModule }}</span>
-          </template>
-        </MiuixBasicComponent>
+        <MiuixBasicComponent :title="t('sec2.remoteModule')" :summary="remoteInfo.remoteModule" />
         <MiuixDivider />
-        <MiuixBasicComponent :title="t('sec2.remotePabl')">
-          <template #end>
-            <span class="pabl-kv-val">{{ remoteInfo.remotePabl }}</span>
-          </template>
-        </MiuixBasicComponent>
+        <MiuixBasicComponent :title="t('sec2.remotePabl')" :summary="remoteInfo.remotePabl" />
         <MiuixDivider />
         <MiuixBasicComponent :title="t('sec2.pablSha256')" :summary="remoteInfo.sha" />
         <MiuixDivider />
-        <MiuixBasicComponent :title="t('sec2.links')">
+        <MiuixBasicComponent class="pabl-kv-row" :title="t('sec2.links')">
           <template #end>
             <div class="pabl-btn-row" style="justify-content:flex-end;">
               <a v-if="remoteInfo.zipUrl" class="pabl-link" :href="remoteInfo.zipUrl" target="_blank" rel="noopener noreferrer">
